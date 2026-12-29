@@ -196,7 +196,7 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
                 site = registry.findByUrl(url)
                 // Told here, as onPageStarted can come after the new page's first streams.
                 main.post(listener::onPageRequested)
-                // Never a stream itself, though it may look like one: Wikimedia's pages end in ".webm".
+                // Never a stream itself, though it may look like one: some sites' pages end in ".webm".
                 return null
             }
             if (isBlocked(url)) return emptyResponse(200, "OK")

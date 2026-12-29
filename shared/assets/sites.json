@@ -1,27 +1,4 @@
 {
   "schemaVersion": 1,
-  "sites": [
-    {
-      "id": "internet-archive",
-      "name": {
-        "en": "Internet Archive: Movies",
-        "zh-Hans": "互联网档案馆：电影",
-        "zh-Hant": "網際網路檔案館：電影"
-      },
-      "url": "https://archive.org/details/movies",
-      "hosts": ["archive.org"],
-      "searchUrl": "https://archive.org/search?query={query}&and%5B%5D=mediatype%3A%22movies%22"
-    },
-    {
-      "id": "wikimedia-commons",
-      "name": {
-        "en": "Wikimedia Commons: Videos",
-        "zh-Hans": "维基共享资源：视频",
-        "zh-Hant": "維基共享資源：影片"
-      },
-      "url": "https://commons.wikimedia.org/wiki/Category:Videos",
-      "hosts": ["commons.wikimedia.org"],
-      "searchUrl": "https://commons.wikimedia.org/w/index.php?search=filetype%3Avideo+{query}&ns6=1"
-    }
-  ]
+  "sites": []
 }
