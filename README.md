@@ -1,8 +1,8 @@
 # SiteReel (Android)
 
 Browse websites that stream video through a native interface: their videos as cards, their menus as
-categories, their search and episodes. Videos play in the app's own fullscreen player. If a stream does not
-play, the player tries the others found on the page (up to 10), and explains the problem if none works. When
+categories, their search and episodes. Videos play in the app's own fullscreen player,
+and its close button leads back to the page of the video. If a stream does not play, the player tries the others found on the page (up to 10), and explains the problem if none works. When
 the connection is lost it waits for *Retry* and goes on from the same position.
 
 ## Install
@@ -29,6 +29,7 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
 - **The menu is the website's own:** headings as tabs, with the entries of the chosen one in a second row.
   Where a site's page for phones leaves entries out, the menu is read from its page for computers. It is kept
   for a day, so it is there at once next time.
+- **Refresh,** the round arrow at the top, loads the page again, or asks once more for one that does not come.
 - **Lists come from the page for phones,** which is lighter. A menu entry that works by script has no address,
   so the first time it is chosen the app looks up where it leads, and remembers that.
 - **Played videos are marked:** a dimmed picture with a *Watched* badge and a grey title, and a grey, ticked
@@ -121,9 +122,10 @@ when it finishes, though, which erases that list.** To keep it, install and run 
     ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
     adb install -r app/build/outputs/apk/debug/app-debug.apk
     adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-    adb shell am instrument -w io.github.bolto.sitereel.test/androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w --no-window-animation io.github.bolto.sitereel.test/androidx.test.runner.AndroidJUnitRunner
 
-Add `-e class com.webstream.player.PlaybackTest` after `-w` to run only one class.
+Add `-e class com.webstream.player.PlaybackTest` after `-w` to run only one class. Without `--no-window-animation`,
+taps may come while a screen is still opening, and miss.
 
 ## Licence
 

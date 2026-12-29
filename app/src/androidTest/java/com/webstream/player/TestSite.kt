@@ -120,6 +120,26 @@ class TestSite : AutoCloseable {
                   document.getElementById('late').innerHTML = `${cards("Quiet", 1..3)}`;
                 </script>""")
             "broken" -> html("Broken", cards("Backup", 1..1) + cards("Gone", 1..1))
+            // Changes its address at once, and its list only when that has come.
+            "router", "query" -> bare("""
+                <div class="top-nav">${listOf("Old", "New", "Other").joinToString("") { "<div onclick=\"go('$it')\">$it</div>" }}</div>
+                <div id="list">${cards("Old", 1..6)}</div>
+                <script>
+                  function go(name) {
+                    history.pushState(null, '', '${if (parts[0] == "query") "?list=" else "/router/"}' + name);
+                    setTimeout(function () {
+                      document.getElementById('list').innerHTML = `${cards("NAME", 1..6)}`.replace(/NAME/g, name);
+                    }, 1000);
+                  }
+                </script>""")
+            // Its first answer never comes.
+            "stuck" -> {
+                if (requests.none { it.path == "/stuck-asked" }) {
+                    requests += Request("/stuck-asked", headers, 0)
+                    Thread.sleep(60_000)
+                }
+                html("Stuck", cards("Unstuck", 1..3))
+            }
             "in-place" -> html("In place", """
                 <div id="main"></div>
                 <script>
@@ -166,6 +186,7 @@ class TestSite : AutoCloseable {
           <li><a href="/noisy">Noisy</a></li>
           <li><a href="/broken">Bad</a></li>
           <li><a href="/formats">Formats</a></li>
+          <li><a href="/stuck">Stuck</a></li>
         </ul></nav></header>
         <script>
           // Changes the page without loading another, to one that has neither videos nor a menu.

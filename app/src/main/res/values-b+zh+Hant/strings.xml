@@ -8,7 +8,7 @@
     <string name="remove_site">移除「%1$s」</string>
     <string name="remove_site_question">要從網站清單中移除「%1$s」嗎？</string>
     <string name="site_already_added">此網站已在清單中</string>
-    <string name="reload">重新載入</string>
+    <string name="reload">重新整理</string>
     <string name="choose_stream">選擇影片來源</string>
     <string name="site_not_supported">不支援 %1$s，請使用其官方應用程式。</string>
     <string name="invalid_address">網址無效</string>

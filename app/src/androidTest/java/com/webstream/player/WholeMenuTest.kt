@@ -46,6 +46,14 @@ class WholeMenuTest : AppTest() {
         await(card("Ranked 1"))
     }
 
+    @Test
+    fun showsTheFirstEntryOfHeadingThatLeadsNowhere() {
+        await(category("Hot"))
+        chooseCategory("Hot")
+        await(card("Ranked 1"))
+        awaitGone(card("Film 1"))
+    }
+
     /** This category's address only works within the site, whose page for phones has a shorter name for it. */
     @Test
     fun usesTheClosestEntryOfThePageWhereTheAddressGivesNothing() {
