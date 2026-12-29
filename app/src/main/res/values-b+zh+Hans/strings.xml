@@ -40,4 +40,8 @@
     <string name="address_copied">已复制网址</string>
     <string name="copy_all">全部复制</string>
     <string name="clear">清空</string>
+    <string name="watched">已看</string>
+    <string name="watched_episode">%1$s，已看</string>
+    <string name="clear_watched">清除观看记录</string>
+    <string name="clear_watched_question">要移除所有网站上全部视频的“已看”标记吗？</string>
 </resources>

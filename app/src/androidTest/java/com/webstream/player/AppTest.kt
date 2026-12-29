@@ -18,6 +18,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.webstream.shared.PageHistory
+import com.webstream.shared.WatchHistory
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,6 +61,9 @@ abstract class AppTest {
     private fun forgetTestSite() {
         val menus = context.getSharedPreferences("menus", Context.MODE_PRIVATE)
         menus.edit().apply { menus.all.keys.filter { it.startsWith(site.url) }.forEach(::remove) }.commit()
+        val watched = context.getSharedPreferences("watched", Context.MODE_PRIVATE)
+        val keys = WatchHistory.parse(watched.getString("watched", null)).keys.filterNot { "127.0.0.1" in it }
+        watched.edit().putString("watched", WatchHistory(keys.toSet()).serialize()).commit()
         val pages = context.getSharedPreferences("pages", Context.MODE_PRIVATE)
         val others = PageHistory.parse(pages.getString("pages", null)).pages.filterNot { it.url.startsWith(site.url) }
         pages.edit().putString("pages", PageHistory(others).serialize()).commit()
@@ -106,6 +110,7 @@ abstract class AppTest {
     // By ID wherever possible, as texts may appear more than once.
     protected fun view(id: String): BySelector = By.res(context.packageName, id)
     protected fun card(title: String): BySelector = view("name").text(title)
+    protected fun watchedCard(title: String): BySelector = card(title).hasParent(By.hasDescendant(view("watched")))
     protected fun category(title: String): BySelector = By.text(title).hasAncestor(view("categories"))
     protected fun subcategory(title: String): BySelector = By.text(title).hasAncestor(view("subcategories"))
     protected fun episode(number: Int): BySelector = By.text("Episode $number").hasAncestor(view("episodes"))

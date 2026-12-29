@@ -22,6 +22,8 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
   for a day, so it is there at once next time.
 - **Lists come from the page for phones,** which is lighter. A menu entry that works by script has no address,
   so the first time it is chosen the app looks up where it leads, and remembers that.
+- **Played videos are marked:** a dimmed picture with a *Watched* badge and a grey title, and a grey, ticked
+  episode. Marks are kept on the device; *Clear watch history* in the menu removes them.
 - **Addresses can be copied** to open the same page in a browser: tap the one under the site's name, or choose
   *Page addresses* in the menu for the latest 200. They stay on the device. While developing:
   `adb logcat -s WebStreamPage`.

@@ -1,17 +1,21 @@
 package com.webstream.player
 
+import android.graphics.drawable.ColorDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.R as MaterialR
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.color.MaterialColors
 import com.webstream.shared.PageLink
 
 class ViewHolder(view: View) : RecyclerView.ViewHolder(view)
@@ -25,6 +29,13 @@ class VideosAdapter(
     private val onChosen: (PageLink) -> Unit,
 ) : ListAdapter<PageLink, ViewHolder>(ByUrl) {
 
+    /** Tells which videos to show as played already. */
+    var isWatched: (PageLink) -> Boolean = { false }
+        set(value) {
+            field = value
+            notifyItemRangeChanged(0, itemCount, Unit) // With a payload, so that the pictures do not blink.
+        }
+
     /** Width divided by height, for all pictures. */
     var shape = PictureFrame.WIDE
         private set
@@ -36,12 +47,41 @@ class VideosAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val video = getItem(position)
+        showWatched(holder.itemView, isWatched(video))
         holder.itemView.findViewById<TextView>(R.id.name).text = video.title
         holder.itemView.findViewById<PictureFrame>(R.id.frame).apply {
             ratio = shape
             show(findViewById(R.id.image), video.image, imageHeaders()) { onPictureLoaded(video.url, it) }
         }
         holder.itemView.setOnClickListener { onChosen(video) }
+    }
+
+    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: List<Any>) =
+        if (payloads.isEmpty()) onBindViewHolder(holder, position)
+        else showWatched(holder.itemView, isWatched(getItem(position)))
+
+    /** Greyed as well as labelled, so that it does not rely on colour alone. */
+    private fun showWatched(card: View, watched: Boolean) {
+        // Over the picture, as a see-through picture would show the placeholder behind it.
+        card.findViewById<View>(R.id.image).foreground = if (!watched) null else
+            ColorDrawable(MaterialColors.compositeARGBWithAlpha(MaterialColors.getColor(card, MaterialR.attr.colorSurface), WATCHED_ALPHA))
+        card.findViewById<TextView>(R.id.watched).apply {
+            isVisible = watched
+            if (watched) showCheck()
+        }
+        card.findViewById<TextView>(R.id.name).setTextColor(
+            if (watched) card.context.getColor(R.color.watched_title)
+            else MaterialColors.getColor(card, MaterialR.attr.colorOnSurface)
+        )
+    }
+
+    private fun TextView.showCheck() {
+        if (compoundDrawablesRelative[0] != null) return
+        val check = AppCompatResources.getDrawable(context, R.drawable.ic_check)?.mutate() ?: return
+        val size = (textSize * 1.2f).toInt()
+        check.setBounds(0, 0, size, size)
+        check.setTint(currentTextColor)
+        setCompoundDrawablesRelative(check, null, null, null)
     }
 
     override fun onCurrentListChanged(previous: List<PageLink>, current: List<PageLink>) {
@@ -60,6 +100,7 @@ class VideosAdapter(
     }
 
     private companion object {
+        const val WATCHED_ALPHA = 140
         const val FEWEST_SHAPES = 3
         const val MOST_SHAPES = 12
     }
@@ -82,6 +123,7 @@ data class WatchState(
     /** The address of the page, or else the title of the episode, tells which one is open. */
     val url: String?,
     val episode: String?,
+    val watchedEpisodes: Set<PageLink>,
 )
 
 /** Shows [state], or nothing while it is null. */
@@ -155,7 +197,21 @@ class WatchAdapter(
         view.findViewById<ChipGroup>(R.id.episodes).apply {
             showChips(ranges.getOrNull(range).orEmpty(), { it.title }, onEpisode)
             selectChip(open - range * RANGE)
+            children.zip(ranges.getOrNull(range).orEmpty().asSequence()).forEach { (chip, episode) ->
+                showWatched(chip as Chip, episode, episode in state.watchedEpisodes)
+            }
         }
+    }
+
+    private fun showWatched(chip: Chip, episode: PageLink, watched: Boolean) {
+        chip.isActivated = watched
+        if (watched && chip.chipIcon == null) {
+            chip.setChipIconResource(R.drawable.ic_check)
+            chip.chipIconTint = chip.textColors
+        }
+        chip.isChipIconVisible = watched
+        chip.contentDescription =
+            if (watched) chip.context.getString(R.string.watched_episode, episode.title) else null
     }
 
     /** "12" for "第12集" or "Ep. 12". */
