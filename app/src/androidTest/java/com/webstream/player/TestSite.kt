@@ -1,0 +1,196 @@
+package com.webstream.player
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.webkit.CookieManager
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLDecoder
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/** A small video website, served from the test process so that no internet is needed. */
+class TestSite : AutoCloseable {
+
+    /** Header names are in lower case. */
+    class Request(val path: String, val headers: Map<String, String>, val status: Int) {
+        /** Browsers say what a request is for; the app's own requests do not. */
+        val isFromApp get() = "sec-fetch-dest" !in headers
+    }
+
+    private class Response(
+        val status: Int,
+        val type: String = "text/plain",
+        val body: ByteArray = ByteArray(0),
+        val headers: Map<String, String> = emptyMap(),
+    )
+
+    /** Every request answered so far. */
+    val requests = CopyOnWriteArrayList<Request>()
+
+    private val clip = InstrumentationRegistry.getInstrumentation().context.assets.open("clip.mp4").use { it.readBytes() }
+    private val session = UUID.randomUUID().toString()
+    private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+
+    val url = "http://127.0.0.1:${socket.localPort}/"
+
+    init {
+        thread(isDaemon = true, name = "TestSite") {
+            while (!socket.isClosed) {
+                val connection = try { socket.accept() } catch (_: IOException) { break }
+                thread(isDaemon = true) {
+                    // Browsers and players drop connections that they no longer need.
+                    try { connection.use(::answer) } catch (_: IOException) {}
+                }
+            }
+        }
+    }
+
+    override fun close() {
+        socket.close()
+        // The app's cookie store outlives the test.
+        CookieManager.getInstance().setCookie(url, "session=; Max-Age=0; Path=/")
+        CookieManager.getInstance().flush()
+    }
+
+    fun mediaPath(video: String, episode: Int) = "/media/$video/$episode.mp4"
+
+    private fun answer(connection: Socket) {
+        connection.soTimeout = 10_000
+        val reader = connection.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+        // Browsers also open connections in advance, without a request.
+        val target = reader.readLine()?.split(' ')?.getOrNull(1) ?: return
+        val headers = generateSequence { reader.readLine()?.takeIf { it.isNotEmpty() } }
+            .associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+        val response = respond(target, headers)
+        requests += Request(target, headers, response.status)
+        val head = buildString {
+            append("HTTP/1.1 ${response.status} Test\r\n")
+            append("Content-Type: ${response.type}\r\nContent-Length: ${response.body.size}\r\n")
+            append("Cache-Control: no-store\r\nConnection: close\r\n")
+            response.headers.forEach { (name, value) -> append("$name: $value\r\n") }
+            append("\r\n")
+        }
+        connection.getOutputStream().apply {
+            write(head.toByteArray())
+            write(response.body)
+            flush()
+        }
+    }
+
+    private fun respond(target: String, headers: Map<String, String>): Response {
+        val parts = target.substringBefore('?').trim('/').split('/')
+        return when (parts[0]) {
+            "" -> html(
+                "Home",
+                cards("Film", 1..PAGE_SIZE) + "<p>$WEB_ONLY_TEXT</p><a rel=\"next\" href=\"/page/2\">Next</a>",
+            )
+            "page" -> html("Page 2", cards("Film", PAGE_SIZE + 1..PAGE_SIZE + 6))
+            "category" -> html(parts[1], cards(parts[1], 1..4))
+            "search" -> {
+                val query = URLDecoder.decode(target.substringAfter("q=", ""), "UTF-8")
+                html("Search", cards("Found $query", 1..3))
+            }
+            "clips" -> html("Clips", scriptedCards())
+            "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
+            "picture" -> Response(200, "image/png", picture(parts[1]))
+            "media" -> media(parts[1], parts[2].substringBefore('.'), headers)
+            else -> Response(404)
+        }
+    }
+
+    private fun html(title: String, main: String) = Response(
+        200, "text/html; charset=utf-8",
+        """
+        <!DOCTYPE html><html><head><title>$title</title>
+        <meta name="viewport" content="width=device-width">
+        <style>
+          .submenu { display: none } li:hover .submenu { display: block }
+          .card { display: inline-block; width: 160px } .card img { width: 160px; height: 90px }
+          .clickable { cursor: pointer }
+          .player { position: relative; width: 320px; height: 180px } video { width: 100%; height: 100% }
+          .play { position: absolute; left: 130px; top: 60px; width: 60px; height: 60px; cursor: pointer }
+        </style></head><body>
+        <header><nav><ul>
+          <li><a href="/">Home</a></li>
+          <li><a href="/category/Films">Films</a>
+            <ul class="submenu">
+              <li><a href="/category/Drama">Drama</a></li>
+              <li><a href="/category/Comedy">Comedy</a></li>
+            </ul></li>
+          <li><a href="/clips">Clips</a></li>
+        </ul></nav></header>
+        <form role="search" action="/search"><input type="search" name="q"><button>Go</button></form>
+        <main>$main</main></body></html>
+        """.trimIndent().toByteArray(),
+        mapOf("Set-Cookie" to "session=$session; Path=/; HttpOnly"),
+    )
+
+    private fun cards(name: String, numbers: IntRange) = numbers.joinToString("") {
+        """<a class="card" href="/watch/${name.replace(' ', '-')}-$it"><img src="/picture/$it.png"><h3>$name $it</h3></a>"""
+    }
+
+    /** Without links: a script opens the video. */
+    private fun scriptedCards() = (1..3).joinToString("") {
+        """
+        <div class="card">
+          <img class="clickable" src="/picture/$it.png" onclick="location.href = '/watch/Clip-$it'"><h3>Clip $it</h3>
+        </div>
+        """
+    }
+
+    /**
+     * Asks for its stream only once its player is started. Every other episode does that by itself
+     * at once, the rest wait for a click on their play button.
+     */
+    private fun watchPage(video: String, episode: Int) = html(
+        "$video part $episode",
+        """
+        <h1>$video part $episode</h1>
+        <div class="player"><video></video><div class="play" onclick="start()"></div></div>
+        <script>
+          function start() {
+            var video = document.querySelector('video');
+            video.src = '${mediaPath(video, episode)}';
+            video.play().catch(function () {});
+          }
+          ${if (episode % 2 == 0) "start();" else ""}
+        </script>
+        <div>${(1..EPISODES).joinToString(" ") { """<a href="/watch/$video/$it">Episode $it</a>""" }}</div>
+        """,
+    )
+
+    /** Refused unless asked for by the page of the same episode, with the site's cookie. */
+    private fun media(video: String, episode: String, headers: Map<String, String>): Response {
+        val pages = listOfNotNull("${url}watch/$video/$episode", "${url}watch/$video".takeIf { episode == "1" })
+        val cookies = headers["cookie"].orEmpty().split(';').map(String::trim)
+        if (headers["referer"] !in pages || "session=$session" !in cookies) return Response(403)
+        val range = Regex("bytes=(\\d+)-(\\d*)").find(headers["range"].orEmpty())
+            ?: return Response(200, "video/mp4", clip, mapOf("Accept-Ranges" to "bytes"))
+        val start = range.groupValues[1].toInt()
+        val end = (range.groupValues[2].toIntOrNull() ?: clip.lastIndex).coerceAtMost(clip.lastIndex)
+        if (start > end) return Response(416)
+        return Response(
+            206, "video/mp4", clip.copyOfRange(start, end + 1),
+            mapOf("Accept-Ranges" to "bytes", "Content-Range" to "bytes $start-$end/${clip.size}"),
+        )
+    }
+
+    private fun picture(name: String): ByteArray {
+        val bitmap = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.HSVToColor(floatArrayOf(name.hashCode().mod(360).toFloat(), 0.6f, 0.8f)))
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    companion object {
+        /** Enough that the list has to be scrolled, on a tablet too. */
+        const val PAGE_SIZE = 40
+        const val EPISODES = 3
+        const val WEB_ONLY_TEXT = "Only the web page says this"
+    }
+}
