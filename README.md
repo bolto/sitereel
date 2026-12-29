@@ -5,6 +5,15 @@ categories, their search and episodes. Videos play in the app's own fullscreen p
 play, the player tries the others found on the page (up to 10), and explains the problem if none works. When
 the connection is lost it waits for *Retry* and goes on from the same position.
 
+## Install
+
+Needs Android 8 or later. Download the `.apk` from this project's *Releases* page and open it on the phone.
+Android asks once to allow installing from the app that you opened it with (*Install unknown apps*). Later
+versions install over the old one and keep your websites and watch history.
+
+The app comes without any websites. Add your own, and use it with sites that have the right to stream their
+content.
+
 ## No browser in the app
 
 - **Screens and menus are native.** No web page, web view or website dialog is ever shown.
@@ -37,7 +46,6 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
 | `shared/assets/blocked_hosts.txt` | Advertising and tracking hosts that pages may not load from |
 | `shared/assets/page_tools.js` | Script run inside pages to find their videos, episodes, menus and search box |
 | `app/` | The Android screens: site list, native browsing, the off-screen page parser, Media3 player |
-| `../ios/` | Place for the iOS app |
 
 ## Adding a website
 
@@ -96,6 +104,7 @@ English, Simplified Chinese and Traditional Chinese. To add another, translate
 Open this folder in Android Studio, or with JDK 17+ and the Android SDK (platform 37) installed:
 
     ./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+    ./gradlew :app:assembleRelease     # signed if ../signing/keystore.properties exists
     ./gradlew :shared:jvmTest          # does not need the Android SDK
     node tools/test_page_tools.js      # needs Chrome
 
@@ -112,6 +121,11 @@ when it finishes, though, which erases that list.** To keep it, install and run 
     ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
     adb install -r app/build/outputs/apk/debug/app-debug.apk
     adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-    adb shell am instrument -w com.webstream.player.test/androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w io.github.bolto.sitereel.test/androidx.test.runner.AndroidJUnitRunner
 
 Add `-e class com.webstream.player.PlaybackTest` after `-w` to run only one class.
+
+## Licence
+
+[MIT](LICENSE). The app includes libraries under the Apache License 2.0: AndroidX and Media3, Material
+Components, Kotlin and its libraries, Coil, and OkHttp and Okio.
