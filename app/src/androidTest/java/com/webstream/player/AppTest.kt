@@ -61,6 +61,8 @@ abstract class AppTest {
     protected fun openSite() {
         start(BrowserActivity.intent(context, site.url))
         await(card("Film 1"))
+        // Tests rely on telling the web page's requests from the app's.
+        check(site.requests.none { it.path == "/" && it.isFromApp })
     }
 
     private fun activities(stages: Collection<Stage>): List<Activity> {
@@ -144,7 +146,7 @@ abstract class AppTest {
     /** Scrolls the native list until it shows the view. */
     protected fun scrollTo(selector: BySelector, direction: Direction) {
         await("$selector after scrolling") {
-            device.findObject(selector) ?: null.also { device.findObject(view("videos"))?.scroll(direction, 0.8f) }
+            device.findObject(selector) ?: null.also { device.findObject(view("videos"))?.fling(direction) }
         }
     }
 

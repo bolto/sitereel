@@ -88,7 +88,7 @@ class TestSite : AutoCloseable {
         return when (parts[0]) {
             "" -> html(
                 "Home",
-                cards("Film", 1..PAGE_SIZE) + "<p>$WEB_ONLY_TEXT</p><a rel=\"next\" href=\"/page/2\">Next</a>",
+                "<p>$WEB_ONLY_TEXT</p>" + cards("Film", 1..PAGE_SIZE) + "<a rel=\"next\" href=\"/page/2\">Next</a>",
             )
             "page" -> html("Page 2", cards("Film", PAGE_SIZE + 1..PAGE_SIZE + 6))
             "category" -> html(parts[1], cards(parts[1], 1..4))

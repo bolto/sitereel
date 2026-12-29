@@ -70,17 +70,13 @@ class BrowsingTest : AppTest() {
 
     @Test
     fun coveredPageIsHiddenFromAccessibility() {
+        // Without its mark, the page underneath can be read, so its absence below means something.
+        await(webOnlyText)
         // As screen readers see it: without the views that are marked as unimportant.
         device.setCompressedLayoutHierarchy(true)
+        awaitGone(webOnlyText)
         await(card("Film 1"))
         assertFalse(device.hasObject(webOnlyText))
-
-        // The text can be found when the page is shown, so its absence means something.
-        chooseOption(R.string.show_web_page)
-        await(webOnlyText)
-        chooseOption(R.string.show_videos)
-        await(card("Film 1"))
-        awaitGone(webOnlyText)
     }
 
     private fun chooseOption(title: Int) {
