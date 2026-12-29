@@ -5,10 +5,14 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -27,6 +31,7 @@ import com.webstream.shared.DetectedStream
 class PlayerActivity : AppCompatActivity() {
 
     private lateinit var view: PlayerView
+    private lateinit var title: TextView
     private var player: ExoPlayer? = null
     private var position = C.TIME_UNSET
     private var playWhenReady = true
@@ -36,6 +41,15 @@ class PlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_player)
         view = findViewById(R.id.player)
+        title = findViewById(R.id.title)
+        title.text = intent.getStringExtra(TITLE)
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { title.visibility = it })
+        val padding = title.paddingLeft
+        ViewCompat.setOnApplyWindowInsetsListener(title) { _, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            title.updatePadding(left = padding + cutout.left, right = padding + cutout.right)
+            insets
+        }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.hideSystemBars()
         savedInstanceState?.let {
@@ -121,14 +135,17 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val TITLE = "title"
         private const val URL = "url"
         private const val MIME_TYPE = "mime_type"
         private const val HEADERS = "headers"
         private const val POSITION = "position"
         private const val PLAY_WHEN_READY = "play_when_ready"
+        private const val MAX_TITLE = 200
 
-        fun intent(context: Context, stream: DetectedStream): Intent =
+        fun intent(context: Context, title: String, stream: DetectedStream): Intent =
             Intent(context, PlayerActivity::class.java)
+                .putExtra(TITLE, title.take(MAX_TITLE))
                 .putExtra(URL, stream.url)
                 .putExtra(MIME_TYPE, stream.type.mimeType)
                 .putExtra(HEADERS, Bundle().apply {

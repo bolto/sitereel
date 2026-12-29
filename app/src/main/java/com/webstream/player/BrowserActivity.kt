@@ -464,7 +464,9 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun openPlayer(stream: DetectedStream) {
         web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(m => m.pause())", null)
-        startActivity(PlayerActivity.intent(this, stream))
+        // A page that is shown itself has not been read, so only the browser knows its title.
+        val title = page?.title?.ifEmpty { null } ?: opened?.title ?: web.title.orEmpty()
+        startActivity(PlayerActivity.intent(this, title, stream))
     }
 
     override fun onPause() {
