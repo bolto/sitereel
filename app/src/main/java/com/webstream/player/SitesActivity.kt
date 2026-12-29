@@ -53,6 +53,7 @@ class SitesActivity : AppCompatActivity() {
         }
         list.apply {
             adapter = this@SitesActivity.adapter
+            emptyView = this@SitesActivity.findViewById(R.id.no_sites)
             setOnItemClickListener { _, _, position, _ ->
                 startActivity(BrowserActivity.intent(this@SitesActivity, registry.all[position].url))
             }

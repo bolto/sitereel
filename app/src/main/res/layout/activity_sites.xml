@@ -28,6 +28,16 @@
             android:layout_height="match_parent"
             android:clipToPadding="false"
             android:divider="@null" />
+
+        <TextView
+            android:id="@+id/no_sites"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="@string/no_sites"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:visibility="gone" />
     </LinearLayout>
 
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton

@@ -2,7 +2,6 @@ package com.webstream.player
 
 import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
-import com.webstream.shared.WebAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,13 +18,8 @@ class SitesTest : AppTest() {
     }
 
     @Test
-    fun listsBuiltInSites() {
-        val builtIn = SiteStorage(context).load().builtIn
-        assertTrue(builtIn.isNotEmpty())
-        builtIn.forEach {
-            await(card(it.nameFor(context.resources.configuration.locales[0].toLanguageTag())))
-            await(view("host").text(WebAddress.displayHostOf(it.url)!!))
-        }
+    fun explainsHowToStartWhenThereAreNoSites() {
+        await(view("no_sites").text(text(R.string.no_sites)))
     }
 
     @Test
@@ -47,7 +41,7 @@ class SitesTest : AppTest() {
         awaitGone(card("My site"))
 
         recreateActivity()
-        await(view("host"))
+        await(view("no_sites"))
         assertFalse(device.hasObject(card("My site")))
     }
 
