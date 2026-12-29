@@ -45,6 +45,20 @@ class BrowsingTest : AppTest() {
         awaitGone(card("Film 1"))
     }
 
+    /** Some sites show another video without changing their address. */
+    @Test
+    fun opensVideoThatThePageShowsInPlace() {
+        start(BrowserActivity.intent(context, site.url + "in-place"))
+        tap(card("Place-2"))
+        await(view("video_title").text("Place-2"))
+        await(card("Place-2-1"))
+        awaitGone(card("Place-1"))
+        tap(card("Place-2-3"))
+        await(view("video_title").text("Place-2-3"))
+        await(card("Place-2-3-1"))
+        awaitGone(card("Place-2-1"))
+    }
+
     @Test
     fun searches() {
         tap(view("search"))

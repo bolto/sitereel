@@ -102,6 +102,21 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** What the page showed before it changed its address by script, which it may show a moment longer. */
     private var leftTitles: Set<String> = emptySet()
 
+    /** Whether videos of the page before may be shown, as nothing else had come for a while. */
+    private var mayShowLeft = false
+
+    /**
+     * The size of the page when something in it was clicked, until it changes. Some sites then show another
+     * video in place, at the same address.
+     */
+    private var clickedSize: Int? = null
+
+    /** Whether the page has done so, and its address says nothing about the video. */
+    private var changedInPlace = false
+
+    /** Whether to show the list from its top, once it has something. */
+    private var toTop = false
+
     /** The categories shown, and the titles that lead to the chosen one. */
     private var menu = SiteMenu(emptyList())
     private var chosen: List<String> = emptyList()
@@ -169,7 +184,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         emptyText = findViewById(R.id.empty_text)
         emptyIcon = findViewById(R.id.empty_icon)
         setUpList()
-        menus.load(start)?.let {
+        menus.load(start)?.withoutSharedAddresses()?.let {
             menu = it
             isWholeMenu = true
             askedForWholeMenu = System.currentTimeMillis() - it.readAt < MENU_KEPT_MS
@@ -210,6 +225,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             }
         }
         list.adapter = ConcatAdapter(watchAdapter, videosAdapter)
+        list.itemAnimator = null // Lists come in parts, and fading each in would leave the screen blank at first.
         layOutCards()
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
@@ -282,16 +298,32 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             streams.clear()
             askedPageToPlay = false
         }
+        val before = opened
+        opened = if (isEpisode) link.copy(image = opened?.image) else link
+        playWhenFound = true
+        appending = false
+        // At once, so that the tap is seen to work. The site may take a while.
+        if (!isEpisode) awaitChange()
         parser.runTap(pageTools.openCardScript(link)) { found ->
-            if (found != "true") {
-                video = videoBefore
-                return@runTap toast(getString(R.string.no_stream))
-            }
-            opened = if (isEpisode) link.copy(image = opened?.image) else link
-            if (isEpisode) startReading()
-            playWhenFound = true
-            appending = false
+            if (isDestroyed) return@runTap
+            if (found == "true") return@runTap startReading()
+            video = videoBefore
+            opened = before
+            playWhenFound = false
+            clickedSize = null
+            leftTitles = emptySet()
+            startReading()
+            toast(getString(R.string.not_opened))
         }
+    }
+
+    /** Clears the screen for what a click in the page is about to bring, whether or not its address changes. */
+    private fun awaitChange() {
+        val titles = videos.values.mapTo(HashSet()) { it.title }
+        val size = pageSize
+        clearPage()
+        leftTitles = titles
+        clickedSize = size
     }
 
     private fun imageHeaders(): Map<String, String> = buildMap {
@@ -306,11 +338,17 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         page = null
         error = null
         askedPageToPlay = false
-        if (!appending) videos.clear()
+        if (!appending) {
+            videos.clear()
+            toTop = true
+        }
         askedAt = SystemClock.uptimeMillis()
         changedAt = askedAt
         pageSize = 0
         leftTitles = emptySet()
+        mayShowLeft = false
+        clickedSize = null
+        changedInPlace = false
         handler.removeCallbacks(readPage)
         readsLeft = READS
         updateContent()
@@ -319,6 +357,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** Pages fill in over time by script, so they are read repeatedly for a while. */
     private fun startReading() {
         readsLeft = READS
+        parser.wake()
         handler.removeCallbacks(readPage)
         handler.post(readPage)
     }
@@ -338,6 +377,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
                 entered = null
                 enterFromPage(path)
             }
+            if (canRest()) parser.rest() else parser.wake()
             if (readsLeft > 0) handler.postDelayed(readPage, if (readsLeft > SLOW_READS) FAST_READ_MS else SLOW_READ_MS)
         }
         parser.run(pageTools.menuScript(parser.site)) { result ->
@@ -359,12 +399,40 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         }
     }
 
+    /** Whether the page has nothing more to do, as far as can be told. It is still read for a while. */
+    private fun canRest(): Boolean {
+        val read = page ?: return false
+        if (read.hasPlayer && streams.isEmpty()) return false
+        return readsLeft <= 0 || (isSettled() && videos.values.none { it.image == null })
+    }
+
     private fun onPageRead(latest: PageContent) {
         // A page may put its player away once that is refused the stream.
         val read = latest.copy(hasPlayer = latest.hasPlayer || page?.hasPlayer == true)
         val now = SystemClock.uptimeMillis()
         // Mostly the videos of the page before means that this one is still to replace them.
-        if (now - askedAt < LEFT_PAGE_MS && read.videos.count { it.title in leftTitles } * 2 > read.videos.size) return
+        val isLeft = read.videos.count { it.title in leftTitles } * 2 > read.videos.size
+        val sizeBefore = clickedSize
+        if (sizeBefore != null) {
+            if (isLeft && read.size == sizeBefore) {
+                if (now - askedAt < NO_CHANGE_MS) return
+                opened = null
+                video = null
+                clicked = null
+                playWhenFound = false
+                toast(getString(R.string.not_opened))
+            } else {
+                changedInPlace = true
+            }
+            clickedSize = null
+            mayShowLeft = isLeft
+        } else if (isLeft) {
+            if (now - askedAt < LEFT_PAGE_MS) return
+            mayShowLeft = true
+        } else if (mayShowLeft) {
+            mayShowLeft = false
+            videos.clear()
+        }
         if (read.size != pageSize) {
             pageSize = read.size
             changedAt = now
@@ -414,19 +482,29 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val hasPlayer = page?.hasPlayer == true || streams.isNotEmpty()
         // Many sites show a series on a page of its own, and play it on that of an episode.
         val isSeries = !hasPlayer && page?.isSeries == true
-        val isVideo = !appending && (hasPlayer || isSeries || (link != null && videos.isEmpty() && readsLeft > 0))
+        // What was opened stays at the top, even if it cannot be played. Else its page would seem to be only the
+        // other videos on it.
+        val isVideo = !appending && (hasPlayer || isSeries || (link != null && (videos.isNotEmpty() || readsLeft > 0)))
+        val hasNone = !hasPlayer && !isSeries && isSettled()
+        val wasAtTop = !list.canScrollVertically(-1)
         watchAdapter.state = if (!isVideo) null else WatchState(
             title = page?.title?.takeIf { (hasPlayer || isSeries) && it.isNotEmpty() } ?: link?.title.orEmpty(),
             image = link?.image,
-            tried = askedPageToPlay && !isSeries,
-            searching = !isSeries && streams.isEmpty() && readsLeft > 0 && (page == null || playWhenFound),
+            tried = (askedPageToPlay && !isSeries) || hasNone,
+            canPlay = !hasNone,
+            searching = !hasNone && !isSeries && streams.isEmpty() && readsLeft > 0 && (page == null || playWhenFound),
             streamCount = streams.size,
             episodes = page?.episodes.orEmpty(),
             url = pageUrl,
             episode = page?.episode,
             watchedEpisodes = page?.episodes.orEmpty().filterTo(HashSet()) { episodeKeys(it).any(watched.keys::contains) },
         )
-        videosAdapter.submitList(videos.values.filter { it.url != link?.url })
+        // Else the list would keep its place, below what was put above it.
+        val showTop = toTop || wasAtTop
+        if (videos.isNotEmpty()) toTop = false
+        videosAdapter.submitList(videos.values.filter { it.url != link?.url }) {
+            if (showTop && list.scrollState == RecyclerView.SCROLL_STATE_IDLE) list.scrollToPosition(0)
+        }
         title.text = parser.site?.nameFor(resources.configuration.locales[0].toLanguageTag())
             ?: pageUrl?.let(WebAddress::displayHostOf)
         address.text = pageUrl?.let(Uri::decode)
@@ -472,7 +550,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val episodes = page?.episodes.orEmpty()
         val episode = episodes.firstOrNull { it.title == page?.episode } ?: episodes.firstOrNull { it.title == opened?.title }
         return listOfNotNull(
-            pageUrl?.let(WatchHistory::pageKey),
+            pageUrl?.takeIf { !changedInPlace }?.let(WatchHistory::pageKey),
             video?.let { WatchHistory.videoKey(host(), it) },
         ) + episode?.let(::episodeKeys).orEmpty()
     }
@@ -528,6 +606,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         chosen = path
         showMenu()
         val url = entry.url
+        // Within the page that is open, the site only has to change the list, rather than load all of itself again.
+        val here = pageMenu.takeIf { path.size == 1 && pageUrl == menuUrl && !requested }?.firstOrNull { it.title == path[0] }
+        if (here != null && here.url == null && (url == null || !SiteMenu.isSamePage(url, pageUrl.orEmpty()))) {
+            return clickEntry(path, here)
+        }
         if (url != null) return enter(path, url)
         if (!isWholeMenu) return clickEntry(path, entry)
         resolving = true
@@ -562,7 +645,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     }
 
     private fun learn(path: List<String>, url: String) {
-        if (!isWholeMenu) return
+        // Sites lead home from what they do not show to phones, which says nothing about the entry.
+        if (!isWholeMenu || isHome(url)) return
         menu = menu.withAddress(path, url)
         menus.save(start, menu)
     }
@@ -590,11 +674,17 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         entry.url?.let { return open(it) }
         opened = null
         video = null
+        playWhenFound = false
+        appending = false
+        awaitChange()
+        // Before the click, as the page may be gone by the time that its result comes.
+        clicked = path
         parser.runTap(pageTools.clickScript(entry)) { found ->
             if (isDestroyed) return@runTap
-            if (found == "true") clicked = path
+            if (found == "true") return@runTap startReading()
+            if (clicked == path) clicked = null
             // The page may have changed to one without this menu. Then go back to where it was.
-            else enterFromPage(path)
+            if (!enterFromPage(path)) startReading()
         }
     }
 
@@ -823,6 +913,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         private const val SETTLED_MS = 3000L
         private const val SCROLL_MS = 700L
         private const val LEFT_PAGE_MS = 1500L
+        private const val NO_CHANGE_MS = 5000L
         private const val READS_BEFORE_MENU = 6
         private const val MENU_KEPT_MS = 24 * 60 * 60 * 1000L
 

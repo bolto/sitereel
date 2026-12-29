@@ -25,6 +25,7 @@
     <string name="play">播放</string>
     <string name="episodes">選集</string>
     <string name="back">返回</string>
+    <string name="not_opened">網站沒有開啟此內容。</string>
     <string name="no_stream">找不到可播放的影片。</string>
     <string name="retry">重試</string>
     <string name="failed_connection">無法連線到影片，請檢查網路連線後重試。</string>

@@ -25,6 +25,7 @@
     <string name="play">Play</string>
     <string name="episodes">Episodes</string>
     <string name="back">Back</string>
+    <string name="not_opened">The website did not open this.</string>
     <string name="no_stream">No playable video was found.</string>
     <string name="retry">Retry</string>
     <string name="failed_connection">The video could not be reached. Check your internet connection and try again.</string>

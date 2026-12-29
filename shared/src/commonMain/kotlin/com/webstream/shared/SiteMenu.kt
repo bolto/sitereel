@@ -42,6 +42,19 @@ data class SiteMenu(val entries: List<MenuEntry>, val readAt: Long = 0) {
         return level.toMutableList().also { it[position] = changed }
     }
 
+    /**
+     * Without addresses that several entries share, but for the first of them. Only one can be right, and
+     * a site that sends the others to its home page would make them all seem to lead there.
+     */
+    fun withoutSharedAddresses(): SiteMenu {
+        val seen = HashSet<String>()
+        fun clean(level: List<MenuEntry>): List<MenuEntry> = level.map { entry ->
+            val url = entry.url?.takeIf { seen.add(pageOf(it)) }
+            entry.copy(url = url, children = clean(entry.children))
+        }
+        return copy(entries = clean(entries))
+    }
+
     /** With the addresses that [older] knew and that this menu, read anew, does not. */
     fun withAddressesOf(older: SiteMenu): SiteMenu = copy(entries = withAddressesOf(entries, older.entries))
 
@@ -60,7 +73,9 @@ data class SiteMenu(val entries: List<MenuEntry>, val readAt: Long = 0) {
             null
         }
 
-        /** Whether two addresses are the same but for the place within the page. */
-        fun isSamePage(one: String, other: String): Boolean = one.substringBefore('#') == other.substringBefore('#')
+        /** Whether two addresses are the same but for the place within the page, and a slash at the end. */
+        fun isSamePage(one: String, other: String): Boolean = pageOf(one) == pageOf(other)
+
+        private fun pageOf(url: String) = url.substringBefore('#').trimEnd('/')
     }
 }
