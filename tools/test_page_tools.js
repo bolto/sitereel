@@ -234,6 +234,14 @@ async function tests({ run, open }) {
       await run('document.title = "兰香 - 完结 | 影院 | 在线观看"');
       assert.strictEqual((await read()).title, '兰香 - 完结');
     },
+    'button that leads to the player': async () => {
+      const play = async body => { await page(body); return JSON.parse(await run(`${tools}.page()`)).play; };
+      const card = n => `<div style="cursor:pointer"><img src="/p${n}.png" width="160" height="90" style="cursor:pointer"><h3>Film ${n}</h3><button>Play</button></div>`;
+      assert.strictEqual((await play('<h1>Film</h1><button>▶ Play</button>' + card(1) + card(2) + card(3))).scripted, true);
+      assert.ok((await play('<h1>Film</h1><a href="/player/1"><span>立即播放</span></a>')).url.endsWith('/player/1'));
+      assert.strictEqual(await play('<h1>Films</h1>' + card(1) + card(2) + card(3)), null);
+      assert.strictEqual(await play('<h1>Film</h1><p>Play a part</p><video style="width:320px;height:180px"></video><button>Play</button>'), null);
+    },
     'page without menu or search': async () => {
       await page('<main><input type="password" name="q"><p>Hi</p></main>');
       assert.deepStrictEqual(await menu(), []);

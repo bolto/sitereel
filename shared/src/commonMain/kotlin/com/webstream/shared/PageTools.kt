@@ -40,6 +40,8 @@ data class PageContent(
     val next: String? = null,
     /** Whether the page itself plays a video, rather than only listing some. */
     val hasPlayer: Boolean = false,
+    /** What opens the player, on the page of a single video that has it on another page. */
+    val play: PageLink? = null,
     /** Addresses found in the page's video elements. */
     val media: List<String> = emptyList(),
     /** Grows and shrinks with the page, which shows whether it is still changing. */

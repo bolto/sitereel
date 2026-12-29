@@ -48,6 +48,22 @@ class PlaybackTest : AppTest() {
         }
     }
 
+    /** With the real Vue, as many sites are made. A film's own page has no player, only a button that leads to it. */
+    @Test
+    fun filmOfVueSitePlaysFromItsPlayerPage() {
+        start(BrowserActivity.intent(context, site.url + "vue/"))
+        tap(card("Vue-2"))
+        await(card("Other-1"))
+        await(view("video_title").text("Vue-2"))
+        tap(view("play_video"))
+        assertPlays("Vue-2", episode = 1)
+        leavePlayer()
+        device.pressBack()
+        await(card("Other-1"))
+        device.pressBack()
+        await(watchedCard("Vue-2"))
+    }
+
     @Test
     fun cardOpenedByScriptPlays() {
         chooseCategory("Clips")

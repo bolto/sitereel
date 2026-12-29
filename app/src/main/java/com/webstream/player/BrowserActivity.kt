@@ -317,6 +317,14 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         open(link.url, if (link.image != null) link else link.copy(image = opened?.image))
     }
 
+    /** Goes on from the page of a video to the one that plays it, which is still the same video. */
+    private fun openPlayerPage(play: PageLink) {
+        val film = video
+        val title = opened?.title ?: page?.title.orEmpty()
+        openVideo(play.copy(title = title, image = opened?.image))
+        if (film != null) video = film
+    }
+
     /** The page changes by itself after this, with or without loading another one. */
     private fun openScripted(link: PageLink, videoBefore: PageLink?) {
         val isEpisode = page?.episodes.orEmpty().contains(link)
@@ -412,6 +420,10 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             if (path != null && videos.isEmpty() && page?.hasPlayer == false && isSettled()) {
                 entered = null
                 enterFromPage(path)
+            }
+            if (wanted != null && isSettled()) {
+                wanted = null
+                toast(getString(R.string.not_opened))
             }
             if (canRest()) parser.rest() else parser.wake()
             handler.removeCallbacks(readPage)
@@ -509,6 +521,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         page?.takeIf { it.isSeries && !it.hasPlayer }?.let { series ->
             return openVideo(series.episodes.firstOrNull { it.title == series.episode } ?: series.episodes.first())
         }
+        page?.play?.let { return openPlayerPage(it) }
         playWhenFound = true
         askPageToPlay()
         startReading()
@@ -520,10 +533,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val hasPlayer = page?.hasPlayer == true || streams.isNotEmpty()
         // Many sites show a series on a page of its own, and play it on that of an episode.
         val isSeries = !hasPlayer && page?.isSeries == true
+        val leadsToPlayer = !hasPlayer && !isSeries && page?.play != null
         // What was opened stays at the top, even if it cannot be played. Else its page would seem to be only the
         // other videos on it.
-        val isVideo = !appending && (hasPlayer || isSeries || (link != null && (videos.isNotEmpty() || readsLeft > 0)))
-        val hasNone = !hasPlayer && !isSeries && isSettled()
+        val isVideo = !appending && (hasPlayer || isSeries || leadsToPlayer || (link != null && (videos.isNotEmpty() || readsLeft > 0)))
+        val hasNone = !hasPlayer && !isSeries && !leadsToPlayer && isSettled()
         val wasAtTop = !list.canScrollVertically(-1)
         val stateBefore = watchAdapter.state
         watchAdapter.state = if (!isVideo) null else WatchState(
@@ -531,7 +545,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             image = link?.image,
             tried = (askedPageToPlay && !isSeries) || hasNone,
             canPlay = !hasNone,
-            searching = !hasNone && !isSeries && streams.isEmpty() && readsLeft > 0 && (page == null || playWhenFound),
+            searching = !hasNone && !leadsToPlayer && !isSeries && streams.isEmpty() && readsLeft > 0 && (page == null || playWhenFound),
             streamCount = streams.size,
             episodes = page?.episodes.orEmpty(),
             url = pageUrl,
@@ -743,7 +757,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val asked = path?.let { menu.find(it)?.url }
         if (asked != null && isHome(url) && !isHome(asked)) {
             entered = null
-            if (entryOfPage(path) != null) wanted = path
+            // Whether this page has it shows once its menu is read. The one known is still of the page before.
+            wanted = path
         }
         markCategory(url)
     }
