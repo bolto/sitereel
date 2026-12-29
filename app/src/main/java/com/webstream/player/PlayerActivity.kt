@@ -55,14 +55,17 @@ class PlayerActivity : AppCompatActivity() {
         view = findViewById(R.id.player)
         title = findViewById(R.id.title)
         title.text = intent.getStringExtra(TITLE)
-        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { title.visibility = it })
+        failureView = findViewById(R.id.failure)
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
+            // The controls may still be fading out when a failure is shown, which keeps the title.
+            title.isVisible = it == View.VISIBLE || failureView.isVisible
+        })
         val padding = title.paddingLeft
         ViewCompat.setOnApplyWindowInsetsListener(title) { _, insets ->
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             title.updatePadding(left = padding + cutout.left, right = padding + cutout.right)
             insets
         }
-        failureView = findViewById(R.id.failure)
         findViewById<View>(R.id.failure_back).setOnClickListener { finish() }
         findViewById<View>(R.id.failure_retry).setOnClickListener { retry() }
         streams = IntentCompat.getParcelableArrayListExtra(intent, STREAMS, Bundle::class.java)
