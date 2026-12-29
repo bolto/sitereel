@@ -1,0 +1,4 @@
+<resources>
+    <dimen name="card_width_wide">220dp</dimen>
+    <dimen name="card_width_poster">150dp</dimen>
+</resources>

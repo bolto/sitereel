@@ -30,4 +30,5 @@
     <string name="episodes">選集</string>
     <string name="back">返回</string>
     <string name="no_stream">找不到可播放的影片，請嘗試顯示網頁。</string>
+    <string name="loading_videos">正在載入影片…</string>
 </resources>

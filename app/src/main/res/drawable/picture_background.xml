@@ -1,0 +1,14 @@
+<!-- What shows while a picture loads, or if it cannot be loaded. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <corners android:radius="@dimen/corner" />
+            <solid android:color="?attr/colorSurfaceContainerHighest" />
+        </shape>
+    </item>
+    <item
+        android:width="32dp"
+        android:height="32dp"
+        android:drawable="@drawable/ic_movie"
+        android:gravity="center" />
+</layer-list>
