@@ -1,7 +1,9 @@
 # Web Stream Player (Android)
 
 Browse websites that stream video through a native interface: their videos as cards, their menus as
-categories, their search and episodes. Videos play in the app's own fullscreen player.
+categories, their search and episodes. Videos play in the app's own fullscreen player. If a stream does not
+play, the player tries the others found on the page (up to 10), and explains the problem if none works. When
+the connection is lost it waits for *Retry* and goes on from the same position.
 
 The website itself runs in a web view that is covered by the native screens and read by script. *Show web
 page* in the options menu uncovers it, for signing in or for pages that cannot be read.
@@ -45,7 +47,7 @@ English, Simplified Chinese and Traditional Chinese. To add another, translate
 - A player embedded from another domain cannot be started by script. If it does not start by itself, use
   *Show web page* and press play there; the app then offers the stream.
 - Major services (Netflix, YouTube, Disney+, ...) are blocked; the list is `UnsupportedSites`.
-- DRM-protected video is not supported.
+- DRM-protected video is not supported; the player only says so.
 - Streams that load through a service worker are not detected; the page's own player still works.
 - Use it with sites that have the right to stream their content.
 

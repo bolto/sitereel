@@ -49,7 +49,7 @@ import com.webstream.shared.PageTools
 import com.webstream.shared.Site
 import com.webstream.shared.SiteRegistry
 import com.webstream.shared.StreamDetector
-import com.webstream.shared.StreamType
+import com.webstream.shared.StreamQueue
 import com.webstream.shared.UnsupportedSites
 import com.webstream.shared.WebAddress
 
@@ -325,7 +325,7 @@ class BrowserActivity : AppCompatActivity() {
         if (!read.hasPlayer || !playWhenFound) return
         if (streams.isNotEmpty()) {
             playWhenFound = false
-            openPlayer(bestStream())
+            openPlayer()
         } else if (!askedPageToPlay && web.progress == 100) {
             askPageToPlay()
         }
@@ -337,16 +337,12 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun playOrFind() {
-        if (streams.isNotEmpty()) return openPlayer(bestStream())
+        if (streams.isNotEmpty()) return openPlayer()
         playWhenFound = true
         askPageToPlay()
         startReading()
         updateContent()
     }
-
-    /** Adaptive streams come first, as they suit any connection. */
-    private fun bestStream(): DetectedStream =
-        streams.values.firstOrNull { it.type != StreamType.FILE } ?: streams.values.first()
 
     private fun updateContent() {
         val link = opened
@@ -462,11 +458,12 @@ class BrowserActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun openPlayer(stream: DetectedStream) {
+    /** The other streams are passed along too, in case [chosen] or the best one does not play. */
+    private fun openPlayer(chosen: DetectedStream? = null) {
         web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(m => m.pause())", null)
         // A page that is shown itself has not been read, so only the browser knows its title.
         val title = page?.title?.ifEmpty { null } ?: opened?.title ?: web.title.orEmpty()
-        startActivity(PlayerActivity.intent(this, title, stream))
+        startActivity(PlayerActivity.intent(this, title, StreamQueue.playbackOrder(streams.values, chosen)))
     }
 
     override fun onPause() {

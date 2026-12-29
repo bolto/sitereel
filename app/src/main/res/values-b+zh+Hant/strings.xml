@@ -13,7 +13,6 @@
     <string name="choose_stream">選擇影片來源</string>
     <string name="site_not_supported">不支援 %1$s，請使用其官方應用程式。</string>
     <string name="invalid_address">網址無效</string>
-    <string name="playback_failed">播放失敗：%1$s</string>
     <string name="search">搜尋此網站</string>
     <string name="search_hint">片名或關鍵字</string>
     <string name="site_menu">網站選單</string>
@@ -30,4 +29,11 @@
     <string name="episodes">選集</string>
     <string name="back">返回</string>
     <string name="no_stream">找不到可播放的影片，請嘗試顯示網頁。</string>
+    <string name="retry">重試</string>
+    <string name="failed_connection">無法連線到影片，請檢查網路連線後重試。</string>
+    <string name="failed_refused">網站拒絕提供此影片。連結可能已過期，或需要登入：請返回後重新開啟影片。</string>
+    <string name="failed_protected">此影片受版權保護（DRM），只能用網站自己的播放器或應用程式播放。</string>
+    <string name="failed_unsupported">此裝置無法播放這種格式的影片。</string>
+    <string name="failed_server">網站暫時無法提供此影片，請稍後重試。</string>
+    <string name="failed_other">無法播放此影片。</string>
 </resources>
