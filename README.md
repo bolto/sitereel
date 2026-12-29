@@ -1,4 +1,4 @@
-# Web Stream Player (Android)
+# SiteReel (Android)
 
 Browse websites that stream video through a native interface: their videos as cards, their menus as
 categories, their search and episodes. Videos play in the app's own fullscreen player. If a stream does not
