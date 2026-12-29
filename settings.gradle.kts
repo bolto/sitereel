@@ -13,6 +13,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "WebStreamPlayer"
+rootProject.name = "SiteReel"
 include(":app")
 include(":shared")

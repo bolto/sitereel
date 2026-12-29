@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Web Stream Player</string>
+    <string name="app_name">SiteReel</string>
     <string name="address_hint">Website address</string>
     <string name="name_hint">Name (optional)</string>
     <string name="add_site">Add website</string>

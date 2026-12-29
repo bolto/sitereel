@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">网页视频播放器</string>
+    <string name="app_name">站影</string>
     <string name="address_hint">网站地址</string>
     <string name="name_hint">名称（可选）</string>
     <string name="add_site">添加网站</string>
