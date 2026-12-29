@@ -30,7 +30,7 @@ import com.webstream.shared.PageContent
 import com.webstream.shared.PageLink
 import com.webstream.shared.PageTools
 import com.webstream.shared.StreamDetector
-import com.webstream.shared.StreamType
+import com.webstream.shared.StreamQueue
 import com.webstream.shared.UnsupportedSites
 import com.webstream.shared.WebAddress
 
@@ -228,7 +228,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         if (!read.hasPlayer || !playWhenFound) return
         if (streams.isNotEmpty()) {
             playWhenFound = false
-            openPlayer(bestStream())
+            openPlayer()
         } else if (!askedPageToPlay && parser.isLoaded) {
             askPageToPlay()
         }
@@ -240,16 +240,12 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     }
 
     private fun playOrFind() {
-        if (streams.isNotEmpty()) return openPlayer(bestStream())
+        if (streams.isNotEmpty()) return openPlayer()
         playWhenFound = true
         askPageToPlay()
         startReading()
         updateContent()
     }
-
-    /** Adaptive streams come first, as they suit any connection. */
-    private fun bestStream(): DetectedStream =
-        streams.values.firstOrNull { it.type != StreamType.FILE } ?: streams.values.first()
 
     private fun updateContent() {
         val link = opened
@@ -351,9 +347,12 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             .show()
     }
 
-    private fun openPlayer(stream: DetectedStream) {
+    /** The other streams are passed along too, in case [chosen] or the best one does not play. */
+    private fun openPlayer(chosen: DetectedStream? = null) {
         parser.run("document.querySelectorAll('video,audio').forEach(m => m.pause())")
-        startActivity(PlayerActivity.intent(this, stream, parser.cookiesFor(stream.url)))
+        val title = page?.title?.ifEmpty { null } ?: opened?.title.orEmpty()
+        val order = StreamQueue.playbackOrder(streams.values, chosen)
+        startActivity(PlayerActivity.intent(this, title, order, parser::cookiesFor))
     }
 
     override fun onPause() {
