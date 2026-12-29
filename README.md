@@ -100,7 +100,7 @@ Open this folder in Android Studio, or with JDK 17+ and the Android SDK (platfor
 ## Tests
 
 `app/src/androidTest` drives the app on a device or emulator (Android 8 or later, screen unlocked), against a
-small website that the tests serve themselves, so no internet is needed:
+small website that the tests serve themselves, so no internet is needed. It has MP4, HLS and DASH video:
 
     ./gradlew :app:connectedDebugAndroidTest
 

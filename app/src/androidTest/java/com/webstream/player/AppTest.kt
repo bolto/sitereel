@@ -183,14 +183,18 @@ abstract class AppTest {
      * site only serves it with the right headers.
      */
     protected fun assertPlays(video: String, episode: Int) {
-        await(view("player"))
-        val first = playedSeconds()
-        await("the video to advance past $first s") { true.takeIf { playedSeconds() > first } }
+        assertAdvances()
         val inBrowser = site.requests.filter { !it.isFromApp && it.path.startsWith("/media/") }
         assertTrue("Video loaded by the browser engine: ${inBrowser.map { it.path }}", inBrowser.isEmpty())
         val fetched = site.requests.filter { it.isFromApp && it.path.startsWith("/media/") }
         assertEquals(setOf(site.mediaPath(video, episode)), fetched.map { it.path }.toSet())
         assertTrue("Refused: ${fetched.map { it.status }}", fetched.all { it.status in 200..206 })
+    }
+
+    protected fun assertAdvances() {
+        await(view("player"))
+        val first = playedSeconds()
+        await("the video to advance past $first s") { true.takeIf { playedSeconds() > first } }
     }
 
     /** The position shown by the player's controls. */

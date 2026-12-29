@@ -70,6 +70,24 @@ class PlaybackTest : AppTest() {
     }
 
     @Test
+    fun playsHls() = assertPlaysInParts("HLS", listOf("master.m3u8", "video.m3u8") + (0..5).map { "part$it.ts" })
+
+    @Test
+    fun playsDash() = assertPlaysInParts("DASH", listOf("manifest.mpd", "init.m4s") + (1..6).map { "part$it.m4s" })
+
+    /** The site refuses each playlist and segment without the page's headers and cookie. */
+    private fun assertPlaysInParts(name: String, files: List<String>) {
+        chooseCategory("Formats")
+        tap(card("$name 1"))
+        assertAdvances()
+        val expected = files.map { "/stream/$name-1/$it" }.toSet()
+        fun requests() = site.requests.filter { it.path.startsWith("/stream/") }
+        await("all parts of the stream") { true.takeIf { requests().map { it.path }.toSet() == expected } }
+        assertTrue("Loaded by the browser engine", requests().all { it.isFromApp })
+        assertEquals(setOf(200), requests().map { it.status }.toSet())
+    }
+
+    @Test
     fun cardOpenedInNewWindowPlays() {
         chooseCategory("Clips")
         tap(card("Clip 3"))

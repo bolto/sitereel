@@ -33,7 +33,7 @@ class TestSite : AutoCloseable {
     /** Every request answered so far. */
     val requests = CopyOnWriteArrayList<Request>()
 
-    private val clip = InstrumentationRegistry.getInstrumentation().context.assets.open("clip.mp4").use { it.readBytes() }
+    private val clip = asset("clip.mp4")
     private val session = UUID.randomUUID().toString()
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
 
@@ -57,6 +57,9 @@ class TestSite : AutoCloseable {
         CookieManager.getInstance().setCookie(url, "session=; Max-Age=0; Path=/")
         CookieManager.getInstance().flush()
     }
+
+    private fun asset(name: String) =
+        InstrumentationRegistry.getInstrumentation().context.assets.open(name).use { it.readBytes() }
 
     fun mediaPath(video: String, episode: Int) = "/media/$video/$episode.mp4"
 
@@ -120,6 +123,8 @@ class TestSite : AutoCloseable {
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
             "picture" -> Response(200, "image/png", picture(parts[1]))
+            "formats" -> html("Formats", cards("HLS", 1..1) + cards("DASH", 1..1))
+            "stream" -> streamPart(parts[1], parts[2], headers)
             "media" -> media(parts[1], parts[2].substringBefore('.'), headers)
             else -> Response(404)
         }
@@ -149,6 +154,7 @@ class TestSite : AutoCloseable {
           <li><a href="/clips">Clips</a></li>
           <li><a href="/noisy">Noisy</a></li>
           <li><a href="/broken">Bad</a></li>
+          <li><a href="/formats">Formats</a></li>
         </ul></nav></header>
         <script>
           // Changes the page without loading another, to one that has neither videos nor a menu.
@@ -211,6 +217,7 @@ class TestSite : AutoCloseable {
         <script>
           function start() {
             var video = document.querySelector('video');
+            ${MANIFESTS[video]?.let { "return fetch('/stream/$video/$it');" }.orEmpty()}
             ${if (video.startsWith("Backup")) "fetch('/missing/1.mp4');" else ""}
             video.src = '${if (video.startsWith("Gone")) "/missing/2.mp4" else mediaPath(video, episode)}';
             video.play().catch(function () {});
@@ -221,11 +228,22 @@ class TestSite : AutoCloseable {
         """,
     )
 
+    private fun isAllowed(pages: List<String>, headers: Map<String, String>): Boolean {
+        val cookies = headers["cookie"].orEmpty().split(';').map(String::trim)
+        return headers["referer"] in pages && "session=$session" in cookies
+    }
+
+    /** A playlist or a segment. Each is refused by the same rules as a whole video. */
+    private fun streamPart(video: String, file: String, headers: Map<String, String>): Response {
+        if (!isAllowed(listOf("${url}watch/$video"), headers)) return Response(403)
+        val body = try { asset("${video.substringBefore('-').lowercase()}/$file") } catch (_: IOException) { return Response(404) }
+        return Response(200, "application/octet-stream", body)
+    }
+
     /** Refused unless asked for by the page of the same episode, with the site's cookie. */
     private fun media(video: String, episode: String, headers: Map<String, String>): Response {
         val pages = listOfNotNull("${url}watch/$video/$episode", "${url}watch/$video".takeIf { episode == "1" })
-        val cookies = headers["cookie"].orEmpty().split(';').map(String::trim)
-        if (headers["referer"] !in pages || "session=$session" !in cookies) return Response(403)
+        if (!isAllowed(pages, headers)) return Response(403)
         val range = Regex("bytes=(\\d+)-(\\d*)").find(headers["range"].orEmpty())
             ?: return Response(200, "video/mp4", clip, mapOf("Accept-Ranges" to "bytes"))
         val start = range.groupValues[1].toInt()
@@ -244,6 +262,9 @@ class TestSite : AutoCloseable {
     }
 
     companion object {
+        /** The streams in parts, each with the file that a page asks for first. */
+        val MANIFESTS = mapOf("HLS-1" to "master.m3u8", "DASH-1" to "manifest.mpd")
+
         /** Enough that the list has to be scrolled, on a tablet too. */
         const val PAGE_SIZE = 40
         const val EPISODES = 3
