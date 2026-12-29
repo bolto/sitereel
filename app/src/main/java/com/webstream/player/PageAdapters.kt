@@ -117,6 +117,8 @@ data class WatchState(
     val image: String?,
     /** Whether the page has been asked for its stream. */
     val tried: Boolean,
+    /** Whether the page may have something to play. */
+    val canPlay: Boolean,
     val searching: Boolean,
     val streamCount: Int,
     val episodes: List<PageLink>,
@@ -164,7 +166,7 @@ class WatchAdapter(
         view.findViewById<TextView>(R.id.video_title).text = state.title
         view.findViewById<View>(R.id.finding).isVisible = state.searching
         view.findViewById<View>(R.id.play_video).apply {
-            isVisible = !state.searching
+            isVisible = !state.searching && state.canPlay
             setOnClickListener { onPlay() }
         }
         view.findViewById<TextView>(R.id.status).apply {

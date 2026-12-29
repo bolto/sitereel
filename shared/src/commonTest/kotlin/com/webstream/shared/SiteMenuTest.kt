@@ -34,6 +34,21 @@ class SiteMenuTest {
     }
 
     @Test
+    fun dropsAddressesThatSeveralEntriesShare() {
+        val wrong = menu.withAddress(listOf("Films"), "https://a.example").withAddress(listOf("TV"), "https://a.example/tv")
+        val cleaned = wrong.withoutSharedAddresses()
+        assertEquals("https://a.example/", cleaned.find(listOf("Home"))?.url)
+        assertNull(cleaned.find(listOf("Films"))?.url)
+        assertEquals("https://a.example/tv", cleaned.find(listOf("TV"))?.url)
+    }
+
+    @Test
+    fun knowsTheSamePageWithAndWithoutSlash() {
+        assertTrue(SiteMenu.isSamePage("https://a.example", "https://a.example/#top"))
+        assertEquals(false, SiteMenu.isSamePage("https://a.example", "https://a.example/tv"))
+    }
+
+    @Test
     fun survivesStorage() {
         assertEquals(menu, SiteMenu.parse(menu.serialize()))
         assertNull(SiteMenu.parse("{"))

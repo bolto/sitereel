@@ -3,6 +3,7 @@ package com.webstream.player
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Presentation
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -10,6 +11,7 @@ import android.media.ImageReader
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
@@ -22,6 +24,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -106,7 +109,7 @@ class PageParser(
         surface.window?.addFlags(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         )
-        surface.setContentView(web)
+        surface.setContentView(FewFrames(surface.context).apply { addView(web) })
         surface.show()
     }
 
@@ -145,22 +148,26 @@ class PageParser(
     }
 
     fun load(url: String) {
+        wake()
         guard.onOpened(url)
         web.loadUrl(url)
     }
 
     fun reload() {
+        wake()
         guard.onAppLoad()
         web.reload()
     }
 
     fun goBack() {
+        wake()
         guard.onAppLoad()
         run("history.go(-1)")
     }
 
     /** Runs a script that opens something the user chose, which the page may do in any way it likes. */
     fun runTap(script: String, onResult: ((String?) -> Unit)? = null) {
+        wake()
         guard.onScriptedTap()
         run(script, onResult)
     }
@@ -172,9 +179,34 @@ class PageParser(
     /** The cookies the site gave for this address, for the app's player to send. */
     fun cookiesFor(url: String): String? = CookieManager.getInstance().getCookie(url)
 
-    fun pause() = web.onPause()
+    private var isResting = false
+    private var isPaused = false
 
-    fun resume() = web.onResume()
+    /**
+     * Stops the page's animations and drawing, which cost as much as if it were seen. It can still be read.
+     * Lasts until [wake], or until something is opened.
+     */
+    fun rest() {
+        if (isResting) return
+        isResting = true
+        web.onPause()
+    }
+
+    fun wake() {
+        if (!isResting) return
+        isResting = false
+        if (!isPaused) web.onResume()
+    }
+
+    fun pause() {
+        isPaused = true
+        web.onPause()
+    }
+
+    fun resume() {
+        isPaused = false
+        if (!isResting) web.onResume()
+    }
 
     fun save(state: Bundle) {
         web.saveState(state)
@@ -191,6 +223,23 @@ class PageParser(
         web.destroy()
         display.release()
         frames.close()
+    }
+
+    /**
+     * Draws the page only a few times a second. That is enough for it to fill in, and the thread that
+     * draws it is the one that draws the app's own screen, which would stutter otherwise.
+     */
+    private class FewFrames(context: Context) : FrameLayout(context) {
+        private var isDue = false
+
+        override fun onDescendantInvalidated(child: View, target: View) {
+            if (isDue) return
+            isDue = true
+            postDelayed({
+                isDue = false
+                super.onDescendantInvalidated(child, target)
+            }, FRAME_MS)
+        }
     }
 
     private inner class Client : WebViewClient() {
@@ -293,5 +342,7 @@ class PageParser(
         private const val WIDTH = 824
         private const val HEIGHT = 1800
         private const val DENSITY = 320
+
+        private const val FRAME_MS = 120L
     }
 }

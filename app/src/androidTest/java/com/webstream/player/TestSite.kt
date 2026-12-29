@@ -120,6 +120,17 @@ class TestSite : AutoCloseable {
                   document.getElementById('late').innerHTML = `${cards("Quiet", 1..3)}`;
                 </script>""")
             "broken" -> html("Broken", cards("Backup", 1..1) + cards("Gone", 1..1))
+            "in-place" -> html("In place", """
+                <div id="main"></div>
+                <script>
+                  function show(name) {
+                    document.getElementById('main').innerHTML = '<p>' + name + '</p>' + [1, 2, 3].map(function (n) {
+                      var title = name + '-' + n;
+                      return '<div class="card"><img class="clickable" src="/picture/' + n + '.png" onclick="show(\'' + title + '\')"><h3>' + title + '</h3></div>';
+                    }).join('');
+                  }
+                  show('Place');
+                </script>""")
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
             "picture" -> Response(200, "image/png", picture(parts[1]))
@@ -181,7 +192,9 @@ class TestSite : AutoCloseable {
             "<div class=\"block\"><div class=\"label\" onclick=\"$own\">$heading</div>" + entries.joinToString("") {
                 "<div class=\"item\" onclick=\"go('${if (heading == "Hot") "/" + it.lowercase().replace(' ', '-') else "/category/$heading-$it"}')\">$it</div>"
             } + "</div>"
-        } + "</div></div><script>function go(path) { history.pushState(null, '', path) }</script>"
+        } + "</div></div><script>" +
+            // Like many routers, notes the page being left first, here with a slash that its address did not have.
+            "function go(path) { history.replaceState(null, '', location.pathname + '/'); history.pushState(null, '', path) }</script>"
     )
 
     private fun bare(body: String) = Response(

@@ -75,6 +75,7 @@ class SiteMenuReader(
         if (parser == null || hasLeft) load()
         if (isPolling) return
         isPolling = true
+        parser?.wake()
         handler.post(check)
     }
 
@@ -83,7 +84,12 @@ class SiteMenuReader(
         hasLeft = false
         lastCount = 0
         parser = (parser ?: PageParser(activity, registry, this, forComputer = true)).also { it.load(start) }
+        handler.removeCallbacks(rest)
+        handler.postDelayed(rest, LOAD_MS)
     }
+
+    /** Between uses the page would only take time from the one that is shown. */
+    private val rest = Runnable { if (!isPolling && clicked == null) parser?.rest() }
 
     private val goBack = Runnable(::load)
 
@@ -110,6 +116,7 @@ class SiteMenuReader(
                 waiting = null
                 if (isReady) click(page, menu, it) else it.onResult(null)
             }
+            rest.run()
         }
     }
 
