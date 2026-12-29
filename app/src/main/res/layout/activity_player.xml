@@ -56,14 +56,30 @@
     </LinearLayout>
 
     <!-- Shown along with the controls, which darken the video enough for it to be read. -->
-    <TextView
-        android:id="@+id/title"
+    <LinearLayout
+        android:id="@+id/top_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:paddingHorizontal="24dp"
-        android:paddingVertical="16dp"
-        android:textAppearance="?attr/textAppearanceTitleMedium"
-        android:visibility="gone" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/close"
+            style="@style/Widget.WebStream.IconButton"
+            android:contentDescription="@string/close_player"
+            android:src="@drawable/ic_close" />
+
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAppearance="?attr/textAppearanceTitleMedium" />
+    </LinearLayout>
 </FrameLayout>

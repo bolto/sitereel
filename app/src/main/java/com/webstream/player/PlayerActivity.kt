@@ -40,7 +40,7 @@ import java.security.cert.CertificateException
 class PlayerActivity : AppCompatActivity() {
 
     private lateinit var view: PlayerView
-    private lateinit var title: TextView
+    private lateinit var topBar: View
     private lateinit var failureView: View
     private lateinit var streams: List<DetectedStream>
 
@@ -59,19 +59,20 @@ class PlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_player)
         view = findViewById(R.id.player)
-        title = findViewById(R.id.title)
-        title.text = intent.getStringExtra(TITLE)
+        topBar = findViewById(R.id.top_bar)
+        findViewById<TextView>(R.id.title).text = intent.getStringExtra(TITLE)
         failureView = findViewById(R.id.failure)
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
-            // The controls may still be fading out when a failure is shown, which keeps the title.
-            title.isVisible = it == View.VISIBLE || failureView.isVisible
+            // The controls may still be fading out when a failure is shown, which keeps the bar.
+            topBar.isVisible = it == View.VISIBLE || failureView.isVisible
         })
-        val padding = title.paddingLeft
-        ViewCompat.setOnApplyWindowInsetsListener(title) { _, insets ->
+        val padding = topBar.paddingLeft
+        ViewCompat.setOnApplyWindowInsetsListener(topBar) { _, insets ->
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            title.updatePadding(left = padding + cutout.left, right = padding + cutout.right)
+            topBar.updatePadding(left = padding + cutout.left, right = padding + cutout.right)
             insets
         }
+        findViewById<View>(R.id.close).setOnClickListener { finish() }
         findViewById<View>(R.id.failure_back).setOnClickListener { finish() }
         findViewById<View>(R.id.failure_retry).setOnClickListener { retry() }
         val given = IntentCompat.getParcelableArrayListExtra(intent, STREAMS, Bundle::class.java).orEmpty()
@@ -170,7 +171,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showFailure(failure: PlaybackFailure) {
         failureView.isVisible = true
-        title.isVisible = true
+        topBar.isVisible = true
         findViewById<TextView>(R.id.failure_text).setText(
             when (failure) {
                 PlaybackFailure.PROTECTED -> R.string.failed_protected
@@ -185,7 +186,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun retry() {
         failureView.isVisible = false
-        title.isVisible = false
+        topBar.isVisible = false
         queue.retry()
         playWhenReady = true
         startPlayer()

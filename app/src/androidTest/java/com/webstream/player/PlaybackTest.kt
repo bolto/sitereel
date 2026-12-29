@@ -24,6 +24,16 @@ class PlaybackTest : AppTest() {
         assertPlays("Film-1", 1)
     }
 
+    @Test
+    fun closeButtonReturnsToThePageOfTheVideo() {
+        tap(card("Film 1"))
+        assertPlays("Film-1", 1)
+        await("the close button") { control("close") }.click()
+        awaitGone(view("player"))
+        await(view("video_title").text("Film-1 part 1"))
+        await(episode(2))
+    }
+
     /** Repeated, as an episode could once be mistaken for the one before. */
     @Test
     fun switchesEpisodes() {
