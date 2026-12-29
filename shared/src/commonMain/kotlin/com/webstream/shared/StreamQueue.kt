@@ -26,7 +26,7 @@ enum class PlaybackFailure {
  * by itself, so it always comes to an end; starting over is left to the user.
  */
 class StreamQueue(
-    private val size: Int,
+    private val streams: List<DetectedStream>,
     current: Int = 0,
     failure: PlaybackFailure? = null,
 ) {
@@ -52,7 +52,7 @@ class StreamQueue(
         }
         val worst = minOf(cause, reason ?: cause)
         reason = worst
-        if (current + 1 < size) {
+        if (current < streams.lastIndex) {
             moveTo(current + 1)
             return true
         }
@@ -69,11 +69,14 @@ class StreamQueue(
         if (failure != PlaybackFailure.CONNECTION) {
             startOver()
         } else if (timesUnreachable > 1) {
-            // Perhaps only this stream's server is down, which must not keep the others from being tried.
-            if (current + 1 < size) moveTo(current + 1) else startOver()
+            // Perhaps only this server is down, which must not keep streams on others from being tried.
+            val others = (streams.indices - (0..current)) + (0 until current)
+            others.firstOrNull { hostOf(it) != hostOf(current) }?.let(::moveTo)
         }
         failure = null
     }
+
+    private fun hostOf(index: Int) = WebAddress.hostOf(streams[index].url)
 
     private fun startOver() {
         reason = null

@@ -77,7 +77,7 @@ class PlayerActivity : AppCompatActivity() {
             playWhenReady = it.getBoolean(PLAY_WHEN_READY, true)
         }
         queue = StreamQueue(
-            streams.size,
+            streams,
             savedInstanceState?.getInt(CURRENT) ?: 0,
             savedInstanceState?.getString(FAILURE)?.let(PlaybackFailure::valueOf),
         )

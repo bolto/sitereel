@@ -42,7 +42,7 @@ class StreamQueueTest {
 
     @Test
     fun triesEachStreamOnceThenStops() {
-        val queue = StreamQueue(3)
+        val queue = StreamQueue(found.take(3))
         assertTrue(queue.onFailed(UNSUPPORTED))
         assertEquals(1, queue.current)
         queue.onPlaying() // Failing halfway must not lead back to the first either.
@@ -55,7 +55,7 @@ class StreamQueueTest {
 
     @Test
     fun startsOverWhenAskedToRetry() {
-        val queue = StreamQueue(2)
+        val queue = StreamQueue(found.take(2))
         queue.onFailed(PROTECTED)
         queue.onFailed(OTHER)
         queue.retry()
@@ -68,7 +68,7 @@ class StreamQueueTest {
 
     @Test
     fun keepsTheStreamWhenTheConnectionIsLost() {
-        val queue = StreamQueue(3)
+        val queue = StreamQueue(found.take(3))
         queue.onFailed(UNSUPPORTED)
         repeat(3) {
             assertFalse(queue.onFailed(CONNECTION))
@@ -80,20 +80,30 @@ class StreamQueueTest {
         }
     }
 
-    @Test
-    fun retryLeavesAServerThatStaysUnreachable() {
-        val queue = StreamQueue(2)
-        val tried = List(5) {
+    /** The stream to be played after each of [times] retries without a connection. */
+    private fun retriedOffline(streams: List<DetectedStream>, times: Int): List<Int> {
+        val queue = StreamQueue(streams)
+        return List(times) {
             queue.onFailed(CONNECTION)
             queue.retry()
             queue.current
         }
-        assertEquals(listOf(0, 1, 1, 0, 0), tried)
+    }
+
+    @Test
+    fun retryLeavesAServerThatStaysUnreachable() {
+        val elsewhere = DetectedStream("https://y.com/a.mp4", StreamType.FILE, emptyMap())
+        assertEquals(listOf(0, 2, 2, 0, 0), retriedOffline(listOf(hls, dash, elsewhere), 5))
+    }
+
+    @Test
+    fun retryKeepsTheStreamWhenAllShareAServer() {
+        assertEquals(listOf(0, 0, 0, 0), retriedOffline(found, 4))
     }
 
     @Test
     fun resumesFromSavedState() {
-        val queue = StreamQueue(3, current = 2, failure = CONNECTION)
+        val queue = StreamQueue(found.take(3), current = 2, failure = CONNECTION)
         queue.retry()
         assertEquals(2, queue.current)
         assertFalse(queue.onFailed(REFUSED))
