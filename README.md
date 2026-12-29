@@ -62,6 +62,8 @@ English, Simplified Chinese and Traditional Chinese. To add another, translate
   link in *Show web page*, or enter the new address.
 - In *Show web page*, a script can still use your tap on the page to go to another site, as sign-in buttons do.
 - Sign-in that needs a pop-up window does not work.
+- Known fault: a video that the page opens with `window.open` when its card is tapped does not open. Use *Show web
+  page* for it.
 - Major services (Netflix, YouTube, Disney+, ...) are blocked; the list is `UnsupportedSites`.
 - DRM-protected video is not supported.
 - Streams that load through a service worker are not detected; the page's own player still works.
