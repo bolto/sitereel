@@ -1,8 +1,11 @@
 package com.webstream.player
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.ConcatAdapter
@@ -32,6 +36,7 @@ import com.webstream.shared.MenuEntry
 import com.webstream.shared.PageContent
 import com.webstream.shared.PageLink
 import com.webstream.shared.PageTools
+import com.webstream.shared.SiteMenu
 import com.webstream.shared.StreamDetector
 import com.webstream.shared.StreamQueue
 import com.webstream.shared.UnsupportedSites
@@ -46,7 +51,10 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private lateinit var parser: PageParser
     private lateinit var progress: ProgressBar
     private lateinit var title: TextView
+    private lateinit var address: TextView
     private lateinit var categories: ChipGroup
+    private lateinit var subcategories: ChipGroup
+    private lateinit var subcategoriesRow: View
     private lateinit var loading: View
     private lateinit var empty: View
     private lateinit var emptyText: TextView
@@ -87,9 +95,28 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** What the page showed before it changed its address by script, which it may show a moment longer. */
     private var leftTitles: Set<String> = emptySet()
 
-    /** The page that the categories shown are from, and one to choose once that page is back. */
+    /** The categories shown, and the titles that lead to the chosen one. */
+    private var menu = SiteMenu(emptyList())
+    private var chosen: List<String> = emptyList()
+
+    /** Whether [menu] is the site's whole one, from [SiteMenuReader], rather than that of the page shown. */
+    private var isWholeMenu = false
+    private var askedForWholeMenu = false
+
+    /** Whether the address of a chosen category is being looked up. */
+    private var resolving = false
+
+    /** The page last seen with a menu, its entries, and one to click once that page is back. */
     private var menuUrl: String? = null
-    private var wanted: MenuEntry? = null
+    private var pageMenu: List<MenuEntry> = emptyList()
+
+    /** The menu of the first page, which tells whether the site's page for phones gives a whole one. */
+    private var firstMenu: SiteMenu? = null
+    private var wanted: List<String>? = null
+
+    /** The category whose page was asked for, and the one that was clicked and whose address is to come. */
+    private var entered: List<String>? = null
+    private var clicked: List<String>? = null
 
     /** Streams seen on the current page, keyed by URL. Main thread only. */
     private val streams = LinkedHashMap<String, DetectedStream>()
@@ -97,6 +124,12 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private val pageTools by lazy {
         PageTools(assets.open("page_tools.js").bufferedReader().use { it.readText() })
     }
+
+    private lateinit var start: String
+    private lateinit var pageLog: PageLog
+    private lateinit var menus: MenuStorage
+    private val lazyMenuReader = lazy { SiteMenuReader(this, SiteStorage(this).load(), pageTools, start) }
+    private val menuReader by lazyMenuReader
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -115,29 +148,49 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         }
 
         parser = PageParser(this, SiteStorage(this).load(), this)
+        start = intent.getStringExtra(URL).orEmpty()
+        pageLog = PageLog(this)
+        menus = MenuStorage(this)
         title = findViewById(R.id.title)
+        address = findViewById(R.id.address)
         categories = findViewById(R.id.categories)
+        subcategories = findViewById(R.id.subcategories)
+        subcategoriesRow = findViewById(R.id.subcategories_row)
         loading = findViewById(R.id.loading)
         empty = findViewById(R.id.empty)
         emptyText = findViewById(R.id.empty_text)
         emptyIcon = findViewById(R.id.empty_icon)
         setUpList()
+        menus.load(start)?.let {
+            menu = it
+            isWholeMenu = true
+            askedForWholeMenu = System.currentTimeMillis() - it.readAt < MENU_KEPT_MS
+            showMenu()
+        }
+        findViewById<View>(R.id.address_area).apply {
+            setOnClickListener { copyAddress() }
+            ViewCompat.replaceAccessibilityAction(
+                this, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, getString(R.string.copy_address), null
+            )
+        }
         findViewById<View>(R.id.back).setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         findViewById<View>(R.id.more).setOnClickListener(::showOptions)
         findViewById<View>(R.id.empty_reload).setOnClickListener { parser.reload() }
         findViewById<View>(R.id.search).setOnClickListener { showSearchDialog() }
         onBackPressedDispatcher.addCallback(this) {
+            if (resolving) return@addCallback stopResolving()
             if (!parser.canGoBack) return@addCallback finish()
             opened = null
+            chosen = emptyList()
+            entered = null
+            clicked = null
             playWhenFound = false
             appending = false
             wanted = null
             parser.goBack()
         }
 
-        if (savedInstanceState == null || !parser.restore(savedInstanceState, intent.getStringExtra(URL).orEmpty())) {
-            intent.getStringExtra(URL)?.let(::open)
-        }
+        if (savedInstanceState == null || !parser.restore(savedInstanceState, start)) open(start)
     }
 
     private fun setUpList() {
@@ -179,6 +232,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private fun showOptions(anchor: View) {
         PopupMenu(this, anchor).apply {
             menu.add(R.string.site_menu).setOnMenuItemClickListener { openSiteMenu(); true }
+            menu.add(R.string.copy_address).setOnMenuItemClickListener { copyAddress(); true }
+            menu.add(R.string.page_addresses).setOnMenuItemClickListener { showAddresses(); true }
             menu.add(R.string.reload).setOnMenuItemClickListener { parser.reload(); true }
             show()
         }
@@ -189,6 +244,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         opened = from
         playWhenFound = from != null
         wanted = null
+        entered = null
+        clicked = null
         appending = false
         clearPage()
         // Stops reading the old page at once. An address within the same page is not requested.
@@ -204,9 +261,16 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     /** The page changes by itself after this, with or without loading another one. */
     private fun openScripted(link: PageLink) {
+        val isEpisode = page?.episodes.orEmpty().contains(link)
+        // The page may go to another episode while keeping its address, but not its stream.
+        if (isEpisode) {
+            streams.clear()
+            askedPageToPlay = false
+        }
         parser.runTap(pageTools.openCardScript(link)) { found ->
             if (found != "true") return@runTap toast(getString(R.string.no_stream))
-            opened = link
+            opened = if (isEpisode) link.copy(image = opened?.image) else link
+            if (isEpisode) startReading()
             playWhenFound = true
             appending = false
         }
@@ -249,6 +313,13 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             pageTools.parsePage(result)?.let(::onPageRead)
             readsLeft--
             updateContent()
+            readWholeMenuOnce()
+            // The address may only work within the site itself.
+            val path = entered
+            if (path != null && videos.isEmpty() && page?.hasPlayer == false && isSettled()) {
+                entered = null
+                enterFromPage(path)
+            }
             if (readsLeft > 0) handler.postDelayed(readPage, if (readsLeft > SLOW_READS) FAST_READ_MS else SLOW_READ_MS)
         }
         parser.run(pageTools.menuScript(parser.site)) { result ->
@@ -256,12 +327,16 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             // Kept from the last page that had one, as the page of a video may not.
             if (entries.isEmpty() || url != pageUrl || requested) return@run
             menuUrl = url
-            categories.showChips(entries, { it.title }, ::chooseCategory)
-            categories.selectChip(entries.indexOfFirst(::isOpen))
+            pageMenu = entries
+            firstMenu = firstMenu ?: SiteMenu(entries)
+            if (!isWholeMenu) {
+                menu = SiteMenu(entries)
+                showMenu()
+            }
             val again = wanted ?: return@run
-            entries.flatMap { listOf(it) + it.children }.firstOrNull { it.title == again.title }?.let {
+            entryOfPage(again)?.let {
                 wanted = null
-                follow(it)
+                clickEntry(again, it)
             }
         }
     }
@@ -277,6 +352,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             changedAt = now
         }
         page = read
+        // A category is better known by its name in the menu, as many sites title all pages alike.
+        if (read.url == pageUrl) pageLog.add(read.url, menu.pathOf(read.url)?.joinToString(" › ") ?: read.title)
         read.videos.forEach { videos[it.url] = if (it.image != null) it else it.copy(image = videos[it.url]?.image) }
         // Many sites load a picture only once it has been scrolled to.
         if (read.videos.any { it.image == null } && now - scrolledAt >= SCROLL_MS) {
@@ -298,10 +375,6 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         }
     }
 
-    /** Whether the page is that of the entry or of one below it. Unknown for entries without an address. */
-    private fun isOpen(entry: MenuEntry): Boolean =
-        entry.url?.let { it.substringBefore('#') == pageUrl?.substringBefore('#') } == true || entry.children.any(::isOpen)
-
     private fun askPageToPlay() {
         askedPageToPlay = true
         parser.run(pageTools.playScript())
@@ -309,6 +382,9 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     private fun playOrFind() {
         if (streams.isNotEmpty()) return openPlayer()
+        page?.takeIf { it.isSeries && !it.hasPlayer }?.let { series ->
+            return openVideo(series.episodes.firstOrNull { it.title == series.episode } ?: series.episodes.first())
+        }
         playWhenFound = true
         askPageToPlay()
         startReading()
@@ -318,18 +394,23 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private fun updateContent() {
         val link = opened
         val hasPlayer = page?.hasPlayer == true || streams.isNotEmpty()
-        val isVideo = !appending && (hasPlayer || (link != null && videos.isEmpty() && readsLeft > 0))
+        // Many sites show a series on a page of its own, and play it on that of an episode.
+        val isSeries = !hasPlayer && page?.isSeries == true
+        val isVideo = !appending && (hasPlayer || isSeries || (link != null && videos.isEmpty() && readsLeft > 0))
         watchAdapter.state = if (!isVideo) null else WatchState(
-            title = page?.title?.takeIf { hasPlayer && it.isNotEmpty() } ?: link?.title.orEmpty(),
+            title = page?.title?.takeIf { (hasPlayer || isSeries) && it.isNotEmpty() } ?: link?.title.orEmpty(),
             image = link?.image,
-            searching = streams.isEmpty() && readsLeft > 0 && (page == null || playWhenFound),
+            tried = askedPageToPlay && !isSeries,
+            searching = !isSeries && streams.isEmpty() && readsLeft > 0 && (page == null || playWhenFound),
             streamCount = streams.size,
             episodes = page?.episodes.orEmpty(),
             url = pageUrl,
+            episode = page?.episode,
         )
         videosAdapter.submitList(videos.values.filter { it.url != link?.url })
         title.text = parser.site?.nameFor(resources.configuration.locales[0].toLanguageTag())
             ?: pageUrl?.let(WebAddress::displayHostOf)
+        address.text = pageUrl?.let(Uri::decode)
         val nothing = !isVideo && videos.isEmpty()
         loading.isVisible = nothing && error == null && readsLeft > 0 && !isSettled()
         empty.isVisible = nothing && !loading.isVisible
@@ -360,30 +441,176 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         }
     }
 
-    private fun chooseCategory(entry: MenuEntry) = openMenuEntry(this, entry, ::follow)
+    // ---- Menu ----
+
+    /** Shows the headings of the menu, with the entries of the chosen one in a second row. */
+    private fun showMenu() {
+        val headings = menu.entries.map { it.title }
+        categories.showChips(headings, { it }) { choose(listOf(it)) }
+        categories.selectChip(headings.indexOf(chosen.getOrNull(0)))
+        val below = menu.find(chosen.take(1))?.children.orEmpty().map { it.title }
+        subcategoriesRow.isVisible = below.isNotEmpty()
+        subcategories.showChips(below, { it }, ::chooseBelow)
+        subcategories.selectChip(below.indexOf(chosen.getOrNull(1)))
+    }
+
+    private fun chooseBelow(title: String) {
+        val path = chosen.take(1) + title
+        val further = menu.find(path)?.children.orEmpty()
+        if (further.isEmpty()) choose(path) else showSiteMenu(this, title, further, path, ::choose)
+    }
+
+    /** Marks the category that the page belongs to, if that is known. A video leaves the one it was opened from. */
+    private fun markCategory(url: String) {
+        if (menu.find(chosen)?.url?.let { SiteMenu.isSamePage(it, url) } != true) menu.pathOf(url)?.let { chosen = it }
+        showMenu()
+    }
+
+    private fun choose(path: List<String>) {
+        val entry = menu.find(path) ?: return
+        stopResolving(resume = false)
+        chosen = path
+        showMenu()
+        val url = entry.url
+        if (url != null) return enter(path, url)
+        if (!isWholeMenu) return clickEntry(path, entry)
+        resolving = true
+        // A heading may lead nowhere itself, so the page before stays until that is known.
+        if (entry.children.isEmpty()) {
+            opened = null
+            appending = false
+            clearPage()
+        }
+        menuReader.resolve(path) { found ->
+            resolving = false
+            if (found != null) {
+                learn(path, found)
+                enter(path, found)
+            } else if (entry.children.isEmpty()) {
+                if (!enterFromPage(path)) toast(getString(R.string.no_videos))
+                startReading()
+            }
+        }
+    }
+
+    private fun stopResolving(resume: Boolean = true) {
+        if (!resolving) return
+        resolving = false
+        menuReader.cancel()
+        if (resume) startReading()
+    }
+
+    private fun enter(path: List<String>, url: String) {
+        open(url)
+        entered = path
+    }
+
+    private fun learn(path: List<String>, url: String) {
+        if (!isWholeMenu) return
+        menu = menu.withAddress(path, url)
+        menus.save(start, menu)
+    }
+
+    /** The entry of the page's own menu with the same title, unless that is the title of several categories. */
+    private fun entryOfPage(path: List<String>): MenuEntry? {
+        val title = path.last()
+        val alike = menu.entries.flatMap { listOf(it) + it.children }.count { it.title == title }
+        if (isWholeMenu && path.size > 1 && alike > 1) return null
+        // The page for phones may name it differently, such as "Live" for "Live channels".
+        return pageMenu.flatMap { listOf(it) + it.children }.firstOrNull { it.title == title }
+            ?: pageMenu.firstOrNull { it.title.length > 1 && it.title in title }.takeIf { isWholeMenu }
+    }
+
+    /** Goes back to the page last seen with a menu, to click the category there. */
+    private fun enterFromPage(path: List<String>): Boolean {
+        val url = menuUrl ?: return false
+        if (entryOfPage(path) == null) return false
+        open(url)
+        wanted = path
+        return true
+    }
+
+    private fun clickEntry(path: List<String>, entry: MenuEntry) {
+        entry.url?.let { return open(it) }
+        parser.runTap(pageTools.clickScript(entry)) { found ->
+            if (isDestroyed) return@runTap
+            if (found == "true") clicked = path
+            // The page may have changed to one without this menu. Then go back to where it was.
+            else enterFromPage(path)
+        }
+    }
+
+    /** Some sites send phones from a category's address to their home page. There, its own menu still leads on. */
+    private fun onWentTo(url: String) {
+        pageLog.add(url)
+        clicked?.let { path ->
+            if (url == menuUrl) return@let
+            clicked = null
+            learn(path, url)
+        }
+        val path = entered
+        val asked = path?.let { menu.find(it)?.url }
+        if (asked != null && isHome(url) && !isHome(asked)) {
+            entered = null
+            if (entryOfPage(path) != null) wanted = path
+        }
+        markCategory(url)
+    }
+
+    private fun isHome(url: String) = url.trimEnd('/') == start.trimEnd('/')
+
+    /** Once per visit, after the first list is there, so as not to slow that down. */
+    private fun readWholeMenuOnce() {
+        if (askedForWholeMenu || READS - readsLeft < READS_BEFORE_MENU || (videos.isEmpty() && !isSettled())) return
+        askedForWholeMenu = true
+        if (!isWholeMenu && firstMenu?.hasSubmenus == true) return
+        menuReader.read { whole ->
+            if (whole == null || isDestroyed) return@read
+            menu = whole.withAddressesOf(if (isWholeMenu) menu else SiteMenu(emptyList()))
+            isWholeMenu = true
+            menus.save(start, menu)
+            pageUrl?.let(::markCategory)
+        }
+    }
+
+    // ---- Addresses ----
+
+    private fun copyAddress() {
+        pageUrl?.let(::copy)
+    }
+
+    private fun copy(text: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.page_addresses), text))
+        toast(getString(R.string.address_copied))
+    }
+
+    /** The pages read so far. Choosing one copies its address. */
+    private fun showAddresses() {
+        val history = pageLog.history
+        val labels = history.pages.map { listOf(it.title, Uri.decode(it.url)).filter(String::isNotEmpty).joinToString("\n") }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.page_addresses)
+            .setItems(labels.toTypedArray()) { _, index -> copy(history.pages[index].url) }
+            .setPositiveButton(R.string.copy_all) { _, _ -> copy(history.toText()) }
+            .setNeutralButton(R.string.clear) { _, _ -> pageLog.clear() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
 
     /** Reads the menu when asked rather than on page load, as many sites build it late by script. */
     private fun openSiteMenu() {
+        if (isWholeMenu) return showSiteMenu(this, getString(R.string.site_menu), menu.entries, onChosen = ::choose)
         parser.run(pageTools.menuScript(parser.site)) { result ->
             if (isFinishing) return@run
             val entries = pageTools.parseMenu(result)
             if (entries.isEmpty()) {
                 toast(getString(R.string.no_menu))
             } else {
-                showSiteMenu(this, getString(R.string.site_menu), entries, ::follow)
+                pageMenu = entries
+                menu = SiteMenu(entries)
+                showMenu()
+                showSiteMenu(this, getString(R.string.site_menu), entries, onChosen = ::choose)
             }
-        }
-    }
-
-    private fun follow(entry: MenuEntry) {
-        val url = entry.url
-        if (url != null) return open(url)
-        parser.runTap(pageTools.clickScript(entry)) { found ->
-            // The page may have changed to one without this menu. Then go back to where it was.
-            val menuPage = menuUrl
-            if (found == "true" || menuPage == null || isDestroyed) return@runTap
-            open(menuPage)
-            wanted = entry
         }
     }
 
@@ -438,6 +665,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     override fun onPause() {
         parser.pause()
+        if (lazyMenuReader.isInitialized()) menuReader.pause()
         handler.removeCallbacks(readPage)
         super.onPause()
     }
@@ -445,6 +673,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     override fun onResume() {
         super.onResume()
         parser.resume()
+        if (lazyMenuReader.isInitialized()) menuReader.resume()
         if (pageUrl != null) startReading()
     }
 
@@ -456,6 +685,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         parser.close()
+        if (lazyMenuReader.isInitialized()) menuReader.close()
         super.onDestroy()
     }
 
@@ -470,6 +700,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         if (!requested) clearPage()
         requested = false
         pageUrl = url
+        onWentTo(url)
         startReading()
     }
 
@@ -484,6 +715,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             leftTitles = titles
             startReading()
         }
+        onWentTo(url)
     }
 
     override fun onStreamFound(stream: DetectedStream) {
@@ -530,6 +762,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         private const val SETTLED_MS = 3000L
         private const val SCROLL_MS = 700L
         private const val LEFT_PAGE_MS = 1500L
+        private const val READS_BEFORE_MENU = 6
+        private const val MENU_KEPT_MS = 24 * 60 * 60 * 1000L
 
         fun intent(context: Context, url: String): Intent =
             Intent(context, BrowserActivity::class.java).putExtra(URL, url)

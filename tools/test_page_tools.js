@@ -200,6 +200,40 @@ async function tests({ run, open }) {
       assert.strictEqual(await run(`${tools}.play()`), true);
       assert.strictEqual(await run('window.hit'), 1);
     },
+    'episodes that are neither links nor marked': async () => {
+      const list = Array.from({ length: 47 }, (_, i) => `第${String(47 - i).padStart(2, '0')}集`);
+      await page(`<div class="levels"><div class="title">选集 <b>完结</b></div><div class="item">${list.map((t, i) =>
+        `<div class="list${i ? '' : ' active'}" onclick="window.hit='${t}'">${i ? '' : '<img src="/on.png">'} ${t}</div>`).join('')}</div></div>
+        <ul><li><span>10</span></li><li><span>9</span></li></ul><p><i>1</i><i>2</i><i>3</i></p>`);
+      const found = await read();
+      assert.deepStrictEqual(found.episodes.map(e => e.title), list);
+      assert.deepStrictEqual([found.episodes[0].scripted, found.episode], [true, '第47集']);
+      assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify(found.episodes[45].url)})`), true);
+      assert.strictEqual(await run('window.hit'), '第02集');
+    },
+    'numbered episodes under their heading': async () => {
+      await page('<div class="box"><h3>选集</h3><ul><li><span>1</span></li><li><span>2</span></li><li><span>3</span></li></ul></div>');
+      assert.deepStrictEqual((await read()).episodes.map(e => e.title), ['1', '2', '3']);
+    },
+    'full menu of headings with their entries': async () => {
+      const groups = { 热门推荐: ['国内直播', '最新电影', '排行榜'], 电影: ['动作片', '喜剧片', '爱情片'], 连续剧: ['国产剧', '欧美剧', '短剧'], VIP影院: ['动作片', '喜剧片'] };
+      await page(`<div class="top-nav" style="cursor:pointer"><span>首页</span><span>导航</span><span>影视</span><div class="nav_box">${Object.entries(groups).map(([h, l]) =>
+        `<div class="nav-left"><div class="label">${h}</div>${l.map(t => `<div class="item" onclick="window.hit='${h}/${t}'">${t}</div>`).join('')}</div>`).join('')}</div></div>
+        <div class="banner-nav"><div class="item" style="cursor:pointer"><p>电影</p><div class="list"><span>动作片</span></div></div></div>`);
+      const found = await menu();
+      assert.deepStrictEqual(outline(found), ['首页', ...Object.entries(groups)]);
+      await run(`${tools}.click(${found[4].children[1].index}, '喜剧片')`);
+      assert.strictEqual(await run('window.hit'), 'VIP影院/喜剧片');
+    },
+    'videos in a list named like a menu are not entries': async () => {
+      await page('<nav><a href="/m">电影</a></nav><div class="section-nav-item">' + [1, 2, 3].map(i => `<div style="cursor:pointer"><img src="/${i}.jpg" width="100" height="130"><p>片${i}</p></div>`).join('') + '</div>');
+      assert.deepStrictEqual(outline(await menu()), ['电影']);
+    },
+    'site name after a bar is left out of the title': async () => {
+      await page('');
+      await run('document.title = "兰香 - 完结 | 影院 | 在线观看"');
+      assert.strictEqual((await read()).title, '兰香 - 完结');
+    },
     'page without menu or search': async () => {
       await page('<main><input type="password" name="q"><p>Hi</p></main>');
       assert.deepStrictEqual(await menu(), []);

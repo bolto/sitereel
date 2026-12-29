@@ -22,6 +22,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.webstream.shared.BlockedHosts
@@ -40,7 +42,13 @@ import java.io.ByteArrayInputStream
  * to a private display that nobody sees, shows no dialogs or windows, and is refused every video
  * stream, whose address goes to the app's own player instead.
  */
-class PageParser(activity: Activity, private val registry: SiteRegistry, private val listener: Listener) {
+class PageParser(
+    activity: Activity,
+    private val registry: SiteRegistry,
+    private val listener: Listener,
+    /** Whether to ask for a site's page for computers, rather than the one for phones. Needs [canBeComputer]. */
+    private val forComputer: Boolean = false,
+) {
 
     /** All called on the main thread. */
     interface Listener {
@@ -63,27 +71,38 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
         BlockedHosts(activity.assets.open("blocked_hosts.txt").bufferedReader().use { it.readText() })
     private val main = Handler(Looper.getMainLooper())
 
+    private val width = if (forComputer) 1280 else WIDTH
+    private val height = if (forComputer) 900 else HEIGHT
+    private val density = if (forComputer) 160 else DENSITY
     // Pages only fill in, and load their pictures, while they are drawn. This gives them somewhere to draw.
-    private val frames = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2).apply {
+    private val frames = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2).apply {
         setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, main)
     }
     private val display = activity.getSystemService(DisplayManager::class.java).createVirtualDisplay(
-        "page-parser", WIDTH, HEIGHT, DENSITY, frames.surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+        "page-parser", width, height, density, frames.surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
     )
     private val surface = Presentation(activity, display.display)
-    private val web = WebView(surface.context)
+    private val web = WebView(surface.context).apply {
+        // Apart from the pages for phones: many sites have both at one address, so one cache would mix them up.
+        if (forComputer) WebViewCompat.setProfile(this, "computer")
+    }
 
     /** The known site being read, whose rules apply. Also read by the engine's background threads. */
     @Volatile
     var site: Site? = null
         private set
 
-    val userAgent: String = web.settings.userAgentString
+    val userAgent: String = web.settings.userAgentString.let {
+        if (!forComputer) it
+        else it.replace(Regex("\\(Linux; Android[^)]*\\)"), "(X11; Linux x86_64)").replace("Version/4.0 ", "").replace(" Mobile", "")
+    }
     val isLoaded get() = web.progress == 100
-    val canGoBack get() = web.canGoBack()
+    // The engine's own way back skips pages that were left without a touch, and the parser never touches any.
+    val canGoBack get() = web.copyBackForwardList().currentIndex > 0
 
     init {
         setUp()
+        if (forComputer) presentAsComputer()
         surface.window?.addFlags(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         )
@@ -111,9 +130,18 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) WebViewCompat.setAudioMuted(web, true)
         // Embedded players are often hosted on another domain and need their own cookies.
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        if (!forComputer) CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
+    }
+
+    /** As browsers do for "desktop site". Websites tell by the name of the browser or by the newer hints. */
+    private fun presentAsComputer() {
+        web.settings.userAgentString = userAgent
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+        val hints = UserAgentMetadata.Builder(WebSettingsCompat.getUserAgentMetadata(web.settings))
+            .setMobile(false).setPlatform("Linux").setPlatformVersion("").setModel("").setArchitecture("x86").build()
+        WebSettingsCompat.setUserAgentMetadata(web.settings, hints)
     }
 
     fun load(url: String) {
@@ -128,7 +156,7 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
 
     fun goBack() {
         guard.onAppLoad()
-        web.goBack()
+        run("history.go(-1)")
     }
 
     /** Runs a script that opens something the user chose, which the page may do in any way it likes. */
@@ -258,10 +286,12 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
         }
     }
 
-    private companion object {
+    companion object {
+        val canBeComputer get() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+
         /** The size of a phone, so that sites give their mobile page, sharp enough for its pictures. */
-        const val WIDTH = 824
-        const val HEIGHT = 1800
-        const val DENSITY = 320
+        private const val WIDTH = 824
+        private const val HEIGHT = 1800
+        private const val DENSITY = 320
     }
 }

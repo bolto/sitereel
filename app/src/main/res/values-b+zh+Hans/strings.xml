@@ -35,4 +35,9 @@
     <string name="failed_other">无法播放此视频。</string>
     <string name="loading_videos">正在加载视频…</string>
     <string name="no_sites">还没有网站。请点按“添加网站”。</string>
+    <string name="copy_address">复制页面网址</string>
+    <string name="page_addresses">页面网址记录</string>
+    <string name="address_copied">已复制网址</string>
+    <string name="copy_all">全部复制</string>
+    <string name="clear">清空</string>
 </resources>

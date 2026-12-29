@@ -34,6 +34,8 @@ data class PageContent(
     val title: String,
     val videos: List<PageLink> = emptyList(),
     val episodes: List<PageLink> = emptyList(),
+    /** The title of the episode that is open, if the page marks one that has no address. */
+    val episode: String? = null,
     /** The following page of the same list, if there is one. */
     val next: String? = null,
     /** Whether the page itself plays a video, rather than only listing some. */
@@ -42,7 +44,10 @@ data class PageContent(
     val media: List<String> = emptyList(),
     /** Grows and shrinks with the page, which shows whether it is still changing. */
     val size: Int = 0,
-)
+) {
+    /** Whether the page is that of a series. Mere numbers could also be the pages of a list. */
+    val isSeries get() = episodes.any { episode -> !episode.title.all(Char::isDigit) }
+}
 
 /**
  * Builds the JavaScript that reads and drives the website: its videos, menus and search box. The app runs

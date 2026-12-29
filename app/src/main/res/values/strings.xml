@@ -35,4 +35,9 @@
     <string name="failed_other">This video could not be played.</string>
     <string name="loading_videos">Loading videos…</string>
     <string name="no_sites">No websites yet. Tap “Add website” to add one.</string>
+    <string name="copy_address">Copy page address</string>
+    <string name="page_addresses">Page addresses</string>
+    <string name="address_copied">Address copied</string>
+    <string name="copy_all">Copy all</string>
+    <string name="clear">Clear</string>
 </resources>

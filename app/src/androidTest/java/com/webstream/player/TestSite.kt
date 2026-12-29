@@ -92,6 +92,15 @@ class TestSite : AutoCloseable {
             )
             "page" -> html("Page 2", cards("Film", PAGE_SIZE + 1..PAGE_SIZE + 6))
             "category" -> html(parts[1], cards(parts[1], 1..4))
+            "phone" -> if ("Android" in headers["user-agent"].orEmpty()) phonePage() else computerPage()
+            // Sends phones away, but not from the address that their own menu leads to.
+            "best-films" -> bare("Not found")
+            "ranking" -> if (parts.size > 1) html("Ranking", cards("Ranked", 1..3))
+                else html("Ranking", "<script>location.replace('/phone')</script>")
+            "series" -> html("Series", cards("Series", 1..3).replace("/watch/", "/show/"))
+            "show" -> html(parts[1], "<h1>${parts[1]}</h1><div>" + (1..EPISODES).joinToString("") {
+                "<div onclick=\"location.href = '/watch/${parts[1]}/$it'\"><!-- --> Episode $it</div>"
+            } + "</div>")
             "search" -> {
                 val query = URLDecoder.decode(target.substringAfter("q=", ""), "UTF-8")
                 html("Search", cards("Found $query", 1..3))
@@ -148,6 +157,32 @@ class TestSite : AutoCloseable {
         <form role="search" action="/search"><input type="search" name="q"><button>Go</button></form>
         <main>$main</main></body></html>
         """.trimIndent().toByteArray(),
+        mapOf("Set-Cookie" to "session=$session; Path=/; HttpOnly"),
+    )
+
+    private fun phonePage() = bare(
+        "<div class=\"top-nav\">" + listOf("Shows" to "/category/Shows", "Films" to "/category/Films", "Series" to "/series", "Ranking" to "/ranking/0")
+            .joinToString("") { (title, path) -> "<div onclick=\"location.href = '$path'\">$title</div>" } + "</div>" + cards("Film", 1..6)
+    )
+
+    private fun computerPage() = bare(
+        "<div class=\"top-nav\" style=\"cursor:pointer\"><span>Home</span><span>Browse</span><div class=\"nav_box\">" + listOf(
+            "Hot" to listOf("Ranking", "Best Films"), "Shows" to listOf("Drama", "War", "Love"),
+            "Films" to listOf("Drama", "Comedy", "Action"), "Series" to listOf("Long", "Short"),
+        ).joinToString("") { (heading, entries) ->
+            // The heading "Hot" leads nowhere.
+            val own = when (heading) { "Hot" -> ""; "Series" -> "go('/series')"; else -> "go('/category/$heading')" }
+            "<div class=\"block\"><div class=\"label\" onclick=\"$own\">$heading</div>" + entries.joinToString("") {
+                "<div class=\"item\" onclick=\"go('${if (heading == "Hot") "/" + it.lowercase().replace(' ', '-') else "/category/$heading-$it"}')\">$it</div>"
+            } + "</div>"
+        } + "</div></div><script>function go(path) { history.pushState(null, '', path) }</script>"
+    )
+
+    private fun bare(body: String) = Response(
+        200, "text/html; charset=utf-8",
+        ("<!DOCTYPE html><html><head><title>Phone</title><meta name=\"viewport\" content=\"width=device-width\">" +
+            "<style>.card { display: inline-block; width: 160px } .card img { width: 160px; height: 90px }</style></head>" +
+            "<body>$body</body></html>").toByteArray(),
         mapOf("Set-Cookie" to "session=$session; Path=/; HttpOnly"),
     )
 
