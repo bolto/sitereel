@@ -15,6 +15,17 @@ the connection is lost it waits for *Retry* and goes on from the same position.
 
 On Android, `PageParser` is the one class that uses the engine. It draws to a private display that nobody sees.
 
+## Menus and addresses
+
+- **The menu is the website's own:** headings as tabs, with the entries of the chosen one in a second row.
+  Where a site's page for phones leaves entries out, the menu is read from its page for computers. It is kept
+  for a day, so it is there at once next time.
+- **Lists come from the page for phones,** which is lighter. A menu entry that works by script has no address,
+  so the first time it is chosen the app looks up where it leads, and remembers that.
+- **Addresses can be copied** to open the same page in a browser: tap the one under the site's name, or choose
+  *Page addresses* in the menu for the latest 200. They stay on the device. While developing:
+  `adb logcat -s WebStreamPage`.
+
 ## Structure
 
 | Part | Contents |
@@ -63,6 +74,9 @@ English, Simplified Chinese and Traditional Chinese. To add another, translate
 - Videos are found by general rules (a picture that links to a page of the same site), so some sites will
   show extra cards or none.
 - Menu entries for accounts, membership, adverts and downloads are left out, as they lead to no videos.
+- The whole menu needs a recent Android System WebView. Without it, the menu of the page for phones is shown.
+- A category's address may work only within the website, or not on phones. The app then uses the closest entry
+  of the page for phones, so the address it shows can differ from the one in a browser on a computer.
 - A page is taken to have no videos once it has loaded and not changed for 3 seconds. Videos that appear
   later are still added, for about 30 seconds.
 - A player embedded from another domain cannot be started by script, so its stream is found only if it

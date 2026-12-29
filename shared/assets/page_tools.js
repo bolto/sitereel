@@ -13,6 +13,7 @@
   var SEARCH_NAME = /^(q|s|k|wd|kw|key|keys|query|search|keyword|keywords|searchword)$/i;
   /** Entries for accounts, adverts and downloads, which lead to no videos. */
   var NOT_A_CATEGORY = /^(log ?in|sign ?in|sign ?up|register|advertise|(立即|立刻)?(登录|登入|登錄|注册|註冊)(账号|帳號|賬號)?|(升级|升級|开通|開通)\s*VIP|消息|系统公告|系統公告|广告|廣告|手机端|手機端|电视盒子端|電視盒子端|(VIP|会员|會員)\s*(权益|權益|特权|特權|中心)|我的|个人中心|個人中心|my account|account|profile)$/i;
+  var HOME = /^(home|首页|首頁)$/i;
   var TEXT_TYPES = ['', 'text', 'search'];
 
   /** Like querySelectorAll, but also looks inside web components. */
@@ -95,6 +96,37 @@
     return entries.length ? { label: parts[0], entries: entries } : null;
   }
 
+  function isShortPart(element) {
+    return element.querySelectorAll('*').length <= 1 && titleOf(element).length <= 12;
+  }
+
+  /** Splits a block made of a heading followed directly by its entries, which its own tag or class tells apart. */
+  function headedBlock(element) {
+    if (element.children.length < 2 || element.matches('a, button') || element.querySelector(PICTURES)) return null;
+    var parts = withText(element.children);
+    function kind(part) { return part.tagName + ' ' + classOf(part).split(/\s+/)[0]; }
+    if (parts.length < 2 || kind(parts[0]) === kind(parts[1]) || !parts.every(isShortPart)) return null;
+    if (!parts.slice(2).every(function (part) { return kind(part) === kind(parts[1]); })) return null;
+    return { label: parts[0], entries: parts.slice(1) };
+  }
+
+  /** The blocks of a full menu that lists every heading with its entries, or none if there is no such menu. */
+  function fullMenu(containers) {
+    var byParent = new Map();
+    containers.forEach(function (container) {
+      all('*', container).forEach(function (element) {
+        var block = headedBlock(element);
+        if (!block) return;
+        var parent = parentElementOf(element);
+        byParent.set(parent, (byParent.get(parent) || []).concat(block));
+      });
+    });
+    function size(blocks) { return blocks.reduce(function (sum, block) { return sum + block.entries.length; }, 0); }
+    var best = [];
+    byParent.forEach(function (blocks) { if (blocks.length >= 3 && size(blocks) > size(best)) best = blocks; });
+    return size(best) >= 9 ? best : [];
+  }
+
   function titleOf(element) {
     // Leave out any submenu nested inside the entry itself.
     var copy = element.cloneNode(true);
@@ -134,12 +166,18 @@
     var roots = [];
     var elements = [];
     var seen = {};
-    menuContainers(selector).forEach(function (container) {
+    var containers = menuContainers(selector);
+    // Where the site has a menu of everything, that is its menu. The rest only repeats parts of it.
+    var full = fullMenu(containers);
+    containers.forEach(function (container, position) {
+      if (full.length && position > 0) return;
       var items = [];
       var add = function (element, parent) {
         var title = titleOf(element);
         var url = addressOf(element);
         if (!title || title.length > MAX_TITLE || NOT_A_CATEGORY.test(title) || url === undefined) return null;
+        // With a picture of its own it is a video, in a list whose name is like that of a menu.
+        if (all('img', element).some(function (picture) { return isBig(picture, 80, 50); })) return null;
         // The same menu is often present twice, for wide and for narrow screens. Within one menu,
         // though, entries without an address may share a title, such as a genre of both films and TV.
         var key = title + '\n' + url;
@@ -151,13 +189,25 @@
         elements.push(element);
         return item;
       };
+      var addBlock = function (block) {
+        var label = add(block.label, null);
+        if (label) block.entries.forEach(function (entry) { add(entry, label); });
+      };
+      if (full.length) {
+        var home = containers.reduce(function (found, one) { return found.concat(all('*', one)); }, [])
+          .filter(function (element) { return HOME.test(titleOf(element)); }).pop();
+        var first = home && add(home, null);
+        // Clicking it leads nowhere on the home page itself.
+        if (first) first.entry.url = first.entry.url || location.origin + '/';
+        full.forEach(addBlock);
+        items.forEach(function (item) { (item.parent ? item.parent.entry.children : roots).push(item.entry); });
+        return;
+      }
       var clickable = all('*', container).filter(isClickable);
       if (!withText(clickable).length) clickable = plainEntries(container);
       clickable.forEach(function (element) {
         var block = splitBlock(element);
-        if (!block) return add(element, null);
-        var label = add(block.label, null);
-        if (label) block.entries.forEach(function (entry) { add(entry, label); });
+        if (block) addBlock(block); else add(element, null);
       });
       items.forEach(function (item) {
         var parent = item.parent || parentOf(item, items, container);
@@ -255,9 +305,12 @@
 
   var PICTURES = 'img, video, [data-original], [data-src], [data-bg], [style*="background"]';
   var NEXT_PAGE = /^(next|next page|older posts|下一页|下一頁|下页|下頁|后一页|後一頁|次へ|›|»|>|>>)$/i;
-  var EPISODE = /^(第\s*\d+\s*[集话話回期]|\d{1,3}|(ep|episode|e)\.?\s*\d+)$/i;
+  var EPISODE = /^(第\s*\d+\s*[集话話回期]\s*(完|完结|完結|大结局|大結局)?|\d{1,3}|(ep|episode|e)\.?\s*\d+)$/i;
+  var EPISODES_WORD = /选集|選集|剧集|劇集|episode/i;
+  var CURRENT = /(^|[-_\s])(active|current|selected|cur|on)([-_\s]|$)/i;
   var NOT_A_TITLE = /^([\d:.\s%]+|png|jpe?g|gif|webp|svg|image|img|pic|picture|poster|cover|thumbnail|图片|圖片|封面)$/i;
   var MAX_VIDEOS = 300;
+  var MAX_EPISODES = 2000;
 
   function clean(text) {
     return (text || '').replace(/\s+/g, ' ').trim();
@@ -412,7 +465,7 @@
     }).filter(Boolean).slice(0, MAX_VIDEOS);
   }
 
-  /** Opens a card that has no address, as if its picture were clicked. */
+  /** Opens a card or an episode that has no address, as if it were clicked. */
   function openCard(url) {
     var picture = (window.__pageToolsCards || {})[url];
     if (!picture || !picture.isConnected) return false;
@@ -420,15 +473,53 @@
     return true;
   }
 
+  function isInPagination(element) {
+    return hasAncestor(element, function (above) { return /pag(e|ination)/i.test(classOf(above)) && above.tagName !== 'BODY'; });
+  }
+
+  /**
+   * The episodes of a page that opens them by script and does not mark them: at least three side by side.
+   * Mere numbers could be anything, so those need something nearby to say that they are episodes.
+   */
+  function plainEpisodes() {
+    var groups = new Map();
+    all('*', document.body).forEach(function (element) {
+      if (element.childElementCount > 4 || element.textContent.length > 60) return;
+      var title = clean(element.textContent);
+      if (!EPISODE.test(title) || /^(SCRIPT|STYLE)$/.test(element.tagName) || isInFrame(element) || isInPagination(element)) return;
+      var parent = parentElementOf(element);
+      groups.set(parent, (groups.get(parent) || []).concat({ title: title, element: element }));
+    });
+    var seen = {};
+    var found = [];
+    groups.forEach(function (group, parent) {
+      var around = parentElementOf(parent) || parent;
+      var says = [parent, around].some(function (one) {
+        return !/^(BODY|MAIN)$/.test(one.tagName) && (EPISODES_WORD.test(classOf(one) + ' ' + one.id) || EPISODES_WORD.test((one.textContent || '').slice(0, 40)));
+      });
+      if (group.length < 3 || (/^\d+$/.test(group[0].title) && !says)) return;
+      // Several sources of the same video may each list its episodes.
+      group.forEach(function (one) { if (!seen[one.title]) { seen[one.title] = true; found.push(one); } });
+    });
+    var here = location.href.split('#')[0];
+    return found.slice(0, MAX_EPISODES).map(function (one) {
+      var url = here + '#episode=' + encodeURIComponent(one.title);
+      var target = one.element;
+      while (withText(target.children).length === 1) target = withText(target.children)[0];
+      window.__pageToolsCards[url] = target; // Which videos() has made, for this address.
+      return { title: one.title, url: url, scripted: true, current: CURRENT.test(classOf(one.element)) };
+    });
+  }
+
   function episodes() {
     var seen = {};
     var found = all('a[href]').filter(function (link) {
       var url = addressOf(link);
       if (!url || seen[url] || !EPISODE.test(clean(link.textContent)) || isInFrame(link)) return false;
-      if (hasAncestor(link, function (above) { return /pag(e|ination)/i.test(classOf(above)) && above.tagName !== 'BODY'; })) return false;
+      if (isInPagination(link)) return false;
       return (seen[url] = true);
     }).map(function (link) { return { title: clean(link.textContent), url: addressOf(link) }; });
-    return found.length > 1 ? found.slice(0, MAX_VIDEOS) : [];
+    return found.length > 1 ? found.slice(0, MAX_EPISODES) : plainEpisodes();
   }
 
   function nextPage() {
@@ -449,7 +540,8 @@
   function pageTitle() {
     var heading = all('h1').filter(function (element) { return isBig(element, 2, 2); }).map(titleOf).filter(Boolean)[0];
     var title = clean(document.title);
-    if (!heading) return title.slice(0, 200);
+    // Sites put their name and slogan after a bar.
+    if (!heading) return (title.split(' | ')[0].trim() || title).slice(0, 200);
     var same = 0;
     while (same < heading.length && heading[same] === title[same]) same++;
     return (same > 3 ? heading.slice(0, same) : heading).trim().slice(0, 200);
@@ -458,6 +550,8 @@
   /** Everything needed to show this page natively. */
   function page() {
     var media = [];
+    var cards = videos();
+    var listed = episodes();
     all('video, video source').forEach(function (element) {
       // With an empty attribute, src gives the address of the page.
       var address = element.currentSrc || (element.getAttribute('src') && element.src);
@@ -465,8 +559,9 @@
       if (url && media.indexOf(url) < 0) media.push(url);
     });
     return JSON.stringify({
-      url: location.href, title: pageTitle(), videos: videos(),
-      episodes: episodes(), next: nextPage(), hasPlayer: players().length > 0, media: media,
+      url: location.href, title: pageTitle(), videos: cards,
+      episodes: listed.map(function (one) { return { title: one.title, url: one.url, scripted: !!one.scripted }; }),
+      episode: listed.filter(function (one) { return one.current; }).map(function (one) { return one.title; })[0] || null, next: nextPage(), hasPlayer: players().length > 0, media: media,
       size: document.getElementsByTagName('*').length
     });
   }

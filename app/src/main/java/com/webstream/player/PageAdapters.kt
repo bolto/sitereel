@@ -74,11 +74,14 @@ class VideosAdapter(
 data class WatchState(
     val title: String,
     val image: String?,
+    /** Whether the page has been asked for its stream. */
+    val tried: Boolean,
     val searching: Boolean,
     val streamCount: Int,
     val episodes: List<PageLink>,
-    /** The address of the page, which tells which episode is open. */
+    /** The address of the page, or else the title of the episode, tells which one is open. */
     val url: String?,
+    val episode: String?,
 )
 
 /** Shows [state], or nothing while it is null. */
@@ -123,7 +126,7 @@ class WatchAdapter(
             setOnClickListener { onPlay() }
         }
         view.findViewById<TextView>(R.id.status).apply {
-            isVisible = state.streamCount == 0
+            isVisible = state.streamCount == 0 && (state.searching || state.tried)
             setText(if (state.searching) R.string.finding_video else R.string.no_stream)
         }
         view.findViewById<TextView>(R.id.choose).apply {
@@ -135,7 +138,7 @@ class WatchAdapter(
     }
 
     private fun showEpisodes(view: View, state: WatchState) {
-        val open = state.episodes.indexOfFirst { it.url == state.url }
+        val open = state.episodes.indexOfFirst { it.url == state.url || it.title == state.episode }
         if (episodes != state.episodes) {
             episodes = state.episodes
             range = open.coerceAtLeast(0) / RANGE

@@ -29,17 +29,37 @@
                 android:contentDescription="@string/back"
                 android:src="@drawable/ic_back" />
 
-            <TextView
-                android:id="@+id/title"
+            <!-- Copies the address of the page. -->
+            <LinearLayout
+                android:id="@+id/address_area"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:accessibilityHeading="true"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingHorizontal="8dp"
-                android:textAppearance="@style/TextAppearance.WebStream.Screen"
-                tools:targetApi="28" />
+                android:background="?attr/selectableItemBackground"
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:paddingHorizontal="8dp">
+
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityHeading="true"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.WebStream.Screen"
+                    tools:targetApi="28" />
+
+                <TextView
+                    android:id="@+id/address"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="middle"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.WebStream.Detail"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <ImageButton
                 android:id="@+id/search"
@@ -80,6 +100,22 @@
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/categories"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="@dimen/screen_margin"
+                        app:singleLine="true" />
+                </HorizontalScrollView>
+
+                <!-- The entries below the chosen category. -->
+                <HorizontalScrollView
+                    android:id="@+id/subcategories_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/subcategories"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:paddingHorizontal="@dimen/screen_margin"

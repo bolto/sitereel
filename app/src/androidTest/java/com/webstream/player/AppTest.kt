@@ -17,6 +17,7 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.webstream.shared.PageHistory
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,7 +27,7 @@ import java.util.regex.Pattern
 /** Drives the app through its screen, as a user would, against a [TestSite]. */
 abstract class AppTest {
 
-    private val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
+    protected val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
     protected val context: Context = instrumentation.targetContext
     protected val device: UiDevice = UiDevice.getInstance(instrumentation)
     private val savedSites = SavedSites(context)
@@ -48,8 +49,20 @@ abstract class AppTest {
             closeApp()
         } finally {
             savedSites.restore()
-            if (::site.isInitialized) site.close()
+            if (::site.isInitialized) {
+                forgetTestSite()
+                site.close()
+            }
         }
+    }
+
+    /** Takes the test website out of what the app remembers, and leaves the user's own websites in. */
+    private fun forgetTestSite() {
+        val menus = context.getSharedPreferences("menus", Context.MODE_PRIVATE)
+        menus.edit().apply { menus.all.keys.filter { it.startsWith(site.url) }.forEach(::remove) }.commit()
+        val pages = context.getSharedPreferences("pages", Context.MODE_PRIVATE)
+        val others = PageHistory.parse(pages.getString("pages", null)).pages.filterNot { it.url.startsWith(site.url) }
+        pages.edit().putString("pages", PageHistory(others).serialize()).commit()
     }
 
     // ---- App ----
@@ -58,8 +71,8 @@ abstract class AppTest {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
 
     /** Opens the test website's home page and waits for its cards. */
-    protected fun openSite() {
-        start(BrowserActivity.intent(context, site.url))
+    protected fun openSite(path: String = "") {
+        start(BrowserActivity.intent(context, site.url + path))
         await(card("Film 1"))
         // Tests rely on telling the web page's requests from the app's.
         check(site.requests.none { it.path == "/" && it.isFromApp })
@@ -94,6 +107,7 @@ abstract class AppTest {
     protected fun view(id: String): BySelector = By.res(context.packageName, id)
     protected fun card(title: String): BySelector = view("name").text(title)
     protected fun category(title: String): BySelector = By.text(title).hasAncestor(view("categories"))
+    protected fun subcategory(title: String): BySelector = By.text(title).hasAncestor(view("subcategories"))
     protected fun episode(number: Int): BySelector = By.text("Episode $number").hasAncestor(view("episodes"))
     protected fun menuOption(title: String): BySelector = By.res("android", "title").text(title)
     protected fun dialogItem(title: String): BySelector = By.res("android", "text1").text(title)

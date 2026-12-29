@@ -26,9 +26,10 @@ class BrowsingTest : AppTest() {
     @Test
     fun opensCategoryFromSubmenu() {
         chooseCategory("Films")
-        await(dialogItem(text(R.string.all_of, "Films")))
-        await(dialogItem("Comedy"))
-        tap(dialogItem("Drama"))
+        // The heading is a page itself, with its entries in a second row.
+        await(card("Films 1"))
+        await(subcategory("Comedy"))
+        tap(subcategory("Drama"))
         await(card("Drama 1"))
         awaitGone(card("Film 1"))
     }
