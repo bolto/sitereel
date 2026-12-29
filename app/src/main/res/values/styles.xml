@@ -1,0 +1,41 @@
+<!-- Shared by all screens, so that the same kind of thing looks the same everywhere. -->
+<resources>
+    <style name="TextAppearance.WebStream.Screen" parent="TextAppearance.Material3.TitleLarge" />
+
+    <style name="TextAppearance.WebStream.Item" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="TextAppearance.WebStream.Card" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="TextAppearance.WebStream.Detail" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+    <style name="Widget.WebStream.IconButton" parent="">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:tint">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+    <!-- The main action of its screen, so in the strongest colour. -->
+    <style name="Widget.WebStream.Play" parent="Widget.Material3.FloatingActionButton.Primary">
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="tint">?attr/colorOnPrimary</item>
+    </style>
+
+    <!-- Shows the chosen one by the selected state, as tapping a chip opens a page rather than toggling it. -->
+    <style name="Widget.WebStream.Chip" parent="Widget.Material3.Chip.Suggestion">
+        <!-- A checked chip counts as selected too, and would stay so. -->
+        <item name="android:checkable">false</item>
+        <item name="chipBackgroundColor">@color/chip_background</item>
+        <item name="chipStrokeColor">@color/chip_stroke</item>
+        <item name="android:textColor">@color/chip_text</item>
+    </style>
+
+    <style name="Widget.WebStream.TextField" parent="Widget.Material3.TextInputLayout.OutlinedBox" />
+</resources>

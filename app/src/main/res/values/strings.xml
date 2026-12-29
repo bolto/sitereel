@@ -33,4 +33,5 @@
     <string name="failed_unsupported">This video is in a format that cannot be played on this device.</string>
     <string name="failed_server">The website is having problems providing this video. Try again later.</string>
     <string name="failed_other">This video could not be played.</string>
+    <string name="loading_videos">Loading videos…</string>
 </resources>

@@ -2,19 +2,21 @@ package com.webstream.player
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
-import android.widget.PopupMenu
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -47,9 +49,10 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private lateinit var loading: View
     private lateinit var empty: View
     private lateinit var emptyText: TextView
+    private lateinit var emptyIcon: ImageView
     private lateinit var list: RecyclerView
 
-    private val videosAdapter = VideosAdapter(::imageHeaders) { openVideo(it) }
+    private val videosAdapter = VideosAdapter(::imageHeaders, { list.post(::layOutCards) }) { openVideo(it) }
     private val watchAdapter = WatchAdapter(::imageHeaders, ::playOrFind, ::chooseStream) { openVideo(it) }
 
     /** The videos read so far, keyed by URL, as pages may add some and drop others over time. */
@@ -101,10 +104,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         loading = findViewById(R.id.loading)
         empty = findViewById(R.id.empty)
         emptyText = findViewById(R.id.empty_text)
+        emptyIcon = findViewById(R.id.empty_icon)
         setUpList()
         findViewById<View>(R.id.back).setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         findViewById<View>(R.id.more).setOnClickListener(::showOptions)
-        findViewById<View>(R.id.empty_action).setOnClickListener { parser.reload() }
+        findViewById<View>(R.id.empty_reload).setOnClickListener { parser.reload() }
         findViewById<View>(R.id.search).setOnClickListener { showSearchDialog() }
         onBackPressedDispatcher.addCallback(this) {
             if (!parser.canGoBack) return@addCallback finish()
@@ -120,19 +124,39 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     }
 
     private fun setUpList() {
-        val columns = (resources.configuration.screenWidthDp / 180).coerceAtLeast(2)
         list = findViewById(R.id.videos)
-        list.adapter = ConcatAdapter(watchAdapter, videosAdapter)
-        list.layoutManager = GridLayoutManager(this, columns).apply {
+        list.layoutManager = GridLayoutManager(this, 1).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int) = if (position < watchAdapter.itemCount) columns else 1
+                override fun getSpanSize(position: Int) = if (position < watchAdapter.itemCount) spanCount else 1
             }
         }
+        list.adapter = ConcatAdapter(watchAdapter, videosAdapter)
+        layOutCards()
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
                 if (dy > 0 && isNearEnd()) loadMore()
             }
         })
+    }
+
+    /** Sets the columns for the width of the screen and the shape of the pictures. */
+    private fun layOutCards() {
+        val manager = list.layoutManager as GridLayoutManager
+        val width = if (videosAdapter.shape < 1) R.dimen.card_width_poster else R.dimen.card_width_wide
+        // Large text needs wider cards, or only a word or two of a title would fit.
+        val least = resources.getDimension(width) * resources.configuration.fontScale.coerceIn(1f, 1.5f)
+        val screen = resources.configuration.screenWidthDp * resources.displayMetrics.density
+        manager.spanCount = (screen / least).toInt().coerceAtLeast(1)
+        // Makes all views anew, also for the layout of the video page, which depends on the width.
+        val position = manager.onSaveInstanceState()
+        list.adapter = list.adapter
+        manager.onRestoreInstanceState(position)
+    }
+
+    /** Rotation does not restart this screen, as that would read the page again. */
+    override fun onConfigurationChanged(changed: Configuration) {
+        super.onConfigurationChanged(changed)
+        layOutCards()
     }
 
     private fun showOptions(anchor: View) {
@@ -209,6 +233,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             val entries = pageTools.parseMenu(result)
             // Kept from the last page that had one, as the page of a video may not.
             if (entries.isNotEmpty()) categories.showChips(entries, { it.title }, ::chooseCategory)
+            if (entries.isNotEmpty()) categories.selectChip(entries.indexOfFirst(::isOpen))
         }
     }
 
@@ -234,6 +259,10 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         }
     }
 
+    /** Whether the page is that of the entry or of one below it. Unknown for entries without an address. */
+    private fun isOpen(entry: MenuEntry): Boolean =
+        entry.url?.let { it.substringBefore('#') == pageUrl?.substringBefore('#') } == true || entry.children.any(::isOpen)
+
     private fun askPageToPlay() {
         askedPageToPlay = true
         parser.run(pageTools.playScript())
@@ -257,6 +286,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             searching = streams.isEmpty() && readsLeft > 0 && (page == null || playWhenFound),
             streamCount = streams.size,
             episodes = page?.episodes.orEmpty(),
+            url = pageUrl,
         )
         videosAdapter.submitList(videos.values.filter { it.url != link?.url })
         title.text = parser.site?.nameFor(resources.configuration.locales[0].toLanguageTag())
@@ -265,6 +295,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         loading.isVisible = nothing && error == null && readsLeft > 0
         empty.isVisible = nothing && !loading.isVisible
         emptyText.text = error?.let { getString(R.string.load_failed, it) } ?: getString(R.string.no_videos)
+        emptyIcon.setImageResource(if (error != null) R.drawable.ic_error else R.drawable.ic_movie)
     }
 
     private fun isNearEnd(): Boolean {

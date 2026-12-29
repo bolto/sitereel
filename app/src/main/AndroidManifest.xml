@@ -22,9 +22,10 @@
             </intent-filter>
         </activity>
 
+        <!-- Rotation is handled, as a restart loads the web page again. A change of theme does restart it. -->
         <activity
             android:name=".BrowserActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="false" />
 
         <activity

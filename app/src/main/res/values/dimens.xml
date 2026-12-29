@@ -1,0 +1,11 @@
+<resources>
+    <dimen name="screen_margin">16dp</dimen>
+    <!-- Keeps the end of the list clear of the button over it. -->
+    <dimen name="button_space">88dp</dimen>
+    <dimen name="corner">12dp</dimen>
+    <!-- Free space beside the website list, so that its rows do not get too long on wide screens. -->
+    <dimen name="sites_side">0dp</dimen>
+    <!-- The least width of a card. The columns follow from it. -->
+    <dimen name="card_width_wide">150dp</dimen>
+    <dimen name="card_width_poster">112dp</dimen>
+</resources>
