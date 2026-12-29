@@ -40,6 +40,8 @@ data class PageContent(
     val hasPlayer: Boolean = false,
     /** Addresses found in the page's video elements. */
     val media: List<String> = emptyList(),
+    /** Grows and shrinks with the page, which shows whether it is still changing. */
+    val size: Int = 0,
 )
 
 /**
@@ -54,7 +56,7 @@ class PageTools(source: String) {
     fun menuScript(site: Site?): String = "$tools.menu(${literal(site?.menuSelector)})"
 
     /** Gives true if the entry was still there to click. */
-    fun clickScript(entry: MenuEntry): String = "$tools.click(${entry.index})"
+    fun clickScript(entry: MenuEntry): String = "$tools.click(${entry.index}, ${literal(entry.title)})"
 
     /** Gives true if the page has a search box. */
     fun searchScript(query: String, site: Site?): String =

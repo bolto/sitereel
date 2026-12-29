@@ -40,14 +40,14 @@ class PlaybackTest : AppTest() {
 
     @Test
     fun cardOpenedByScriptPlays() {
-        tap(category("Clips"))
+        chooseCategory("Clips")
         tap(card("Clip 2"))
         assertPlays("Clip-2", 1)
     }
 
     @Test
     fun triesTheNextStreamWhenOneFails() {
-        tap(category("Broken"))
+        chooseCategory("Bad")
         tap(card("Backup 1"))
         assertPlays("Backup-1", 1)
         assertTrue(site.requests.any { it.isFromApp && it.path == "/missing/1.mp4" })
@@ -55,7 +55,7 @@ class PlaybackTest : AppTest() {
 
     @Test
     fun explainsWhenNothingPlaysAndRetries() {
-        tap(category("Broken"))
+        chooseCategory("Bad")
         tap(card("Gone 1"))
         await(view("failure_text"))
         await(view("title").text("Gone-1 part 1"))
@@ -71,7 +71,7 @@ class PlaybackTest : AppTest() {
 
     @Test
     fun cardOpenedInNewWindowPlays() {
-        tap(category("Clips"))
+        chooseCategory("Clips")
         tap(card("Clip 3"))
         assertPlays("Clip-3", 1)
     }

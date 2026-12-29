@@ -1,9 +1,11 @@
 package com.webstream.player
 
+import android.os.SystemClock
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -23,11 +25,22 @@ class BrowsingTest : AppTest() {
 
     @Test
     fun opensCategoryFromSubmenu() {
-        tap(category("Films"))
+        chooseCategory("Films")
         await(dialogItem(text(R.string.all_of, "Films")))
         await(dialogItem("Comedy"))
         tap(dialogItem("Drama"))
         await(card("Drama 1"))
+        awaitGone(card("Film 1"))
+    }
+
+    @Test
+    fun categoriesStillWorkAfterPageWithoutVideosOrMenu() {
+        chooseCategory("Join")
+        val start = SystemClock.uptimeMillis()
+        await(view("empty_text"))
+        assertTrue("Said so only after a long wait", SystemClock.uptimeMillis() - start < 10_000)
+        chooseCategory("TV")
+        await(card("TV 1"))
         awaitGone(card("Film 1"))
     }
 
@@ -59,7 +72,7 @@ class BrowsingTest : AppTest() {
 
     @Test
     fun keepsAdvertsAndDialogsOut() {
-        tap(category("Noisy"))
+        chooseCategory("Noisy")
         // The page only adds its cards once its dialogs have been answered.
         await(card("Quiet 1"))
         assertFalse(device.hasObject(By.textContains(TestSite.DIALOG_TEXT)))

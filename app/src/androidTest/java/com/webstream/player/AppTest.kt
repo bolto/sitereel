@@ -138,6 +138,18 @@ abstract class AppTest {
         }
     }
 
+    /** Scrolls the row of categories as far as needed. */
+    protected fun chooseCategory(title: String) {
+        await("the category $title") {
+            device.findObject(category(title)) ?: null.also {
+                device.findObject(view("categories"))?.visibleBounds?.let {
+                    device.swipe(it.right - it.width() / 5, it.centerY(), it.left + it.width() / 5, it.centerY(), 20)
+                }
+            }
+        }
+        tap(category(title))
+    }
+
     protected fun type(selector: BySelector, text: String) {
         await(selector).text = text
         await(selector.text(text))

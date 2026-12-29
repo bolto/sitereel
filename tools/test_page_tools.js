@@ -166,6 +166,26 @@ async function tests({ run, open }) {
       await run(`${tools}.more()`);
       assert.strictEqual(await run('panel.scrollTop > 500 && side.scrollTop === 0'), true);
     },
+    'menu that does not mark its entries': async () => {
+      await page(`<div class="top-nav"><div><img alt=""></div><div>${['电影', '动漫', 'VIP影院', 'VIP', '我的'].map(t => `<div onclick="window.hit='${t}'">${t}</div>`).join('')}</div></div>`);
+      const found = await menu();
+      assert.deepStrictEqual(outline(found), ['电影', '动漫', 'VIP影院']);
+      assert.strictEqual(await run(`${tools}.click(${found[1].index}, '电影')`), false);
+      assert.strictEqual(await run(`${tools}.click(${found[1].index}, '动漫')`), true);
+      assert.strictEqual(await run('window.hit'), '动漫');
+    },
+    'ranked list that does not mark its cards': async () => {
+      await page('<img src="/banner.jpg" width="300" height="90">' + ['甲片', '乙片', '丙片'].map((t, i) => `<div class="item" onclick="window.hit='${t}'">
+        <div><img src="/${i}.jpg" width="100" height="130"><b>8.${i}</b></div><div><b style="font-size:20px">${t}</b><span>${i}99点击量</span><p>大陆/国语</p></div></div>`).join(''));
+      const found = (await read()).videos;
+      assert.deepStrictEqual(found.map(v => [v.title, v.scripted, v.image]), ['甲片', '乙片', '丙片'].map((t, i) => [t, true, `${origin}/${i}.jpg`]));
+      assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify(found[2].url)})`), true);
+      assert.strictEqual(await run('window.hit'), '丙片');
+    },
+    'video listed twice keeps its title': async () => {
+      await page(['沙丘', '起义', '沙丘'].map((t, i) => `<div style="cursor:pointer"><img src="/${i}.jpg" width="100" height="130"><span>${i}47</span><h4>${t}</h4><p>Actor</p></div>`).join(''));
+      assert.deepStrictEqual((await read()).videos.map(v => v.title), ['沙丘', '起义']);
+    },
     'player that has no address yet': async () => {
       await page('<video width="320" height="180"></video><video src="" width="320" height="180"></video>');
       const found = await read();

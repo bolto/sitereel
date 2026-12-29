@@ -130,6 +130,8 @@ class TestSite : AutoCloseable {
         </style></head><body>
         <header><nav><ul>
           <li><a href="/">Home</a></li>
+          <li class="clickable" onclick="location.href = '/category/TV'">TV</li>
+          <li class="clickable" onclick="join()">Join</li>
           <li><a href="/category/Films">Films</a>
             <ul class="submenu">
               <li><a href="/category/Drama">Drama</a></li>
@@ -137,8 +139,12 @@ class TestSite : AutoCloseable {
             </ul></li>
           <li><a href="/clips">Clips</a></li>
           <li><a href="/noisy">Noisy</a></li>
-          <li><a href="/broken">Broken</a></li>
+          <li><a href="/broken">Bad</a></li>
         </ul></nav></header>
+        <script>
+          // Changes the page without loading another, to one that has neither videos nor a menu.
+          function join() { history.pushState(null, '', '/join'); document.body.innerHTML = '<p>Become a member</p>'; }
+        </script>
         <form role="search" action="/search"><input type="search" name="q"><button>Go</button></form>
         <main>$main</main></body></html>
         """.trimIndent().toByteArray(),
