@@ -98,8 +98,8 @@ class TestSite : AutoCloseable {
             }
             "noisy" -> html("Noisy", """
                 <div id="late"></div>
-                <script src="https://doubleclick.net/not-there.js" onload="document.getElementById('advert').hidden = false"></script>
                 <div id="advert" hidden>${cards("Advert answered", 1..1)}</div>
+                <script src="https://doubleclick.net/not-there.js" onload="document.getElementById('advert').hidden = false"></script>
                 <script>
                   // An advert leaving for another site, by window and by address. Localhost is another site here.
                   window.open('${url.replace("127.0.0.1", "localhost")}advert');
