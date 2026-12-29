@@ -55,19 +55,6 @@
                 android:src="@drawable/ic_more" />
         </LinearLayout>
 
-        <EditText
-            android:id="@+id/address"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginHorizontal="12dp"
-            android:hint="@string/address_hint"
-            android:imeOptions="actionGo"
-            android:importantForAutofill="no"
-            android:inputType="textUri"
-            android:selectAllOnFocus="true"
-            android:textSize="16sp"
-            android:visibility="gone" />
-
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"
@@ -80,18 +67,11 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <WebView
-                android:id="@+id/web"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-
-            <!-- Covers the web page rather than replacing it: a hidden page would stop working. -->
             <LinearLayout
                 android:id="@+id/content"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:background="?attr/colorSurface"
-                android:clickable="true"
                 android:orientation="vertical">
 
                 <HorizontalScrollView
@@ -147,27 +127,12 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="@string/show_web_page" />
+                            android:text="@string/reload" />
                     </LinearLayout>
                 </FrameLayout>
             </LinearLayout>
 
-            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-                android:id="@+id/play"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="bottom|end"
-                android:layout_margin="16dp"
-                android:visibility="gone"
-                app:icon="@drawable/ic_play" />
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Holds the page's own player when it asks for fullscreen. -->
-    <FrameLayout
-        android:id="@+id/fullscreen"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@android:color/black"
-        android:visibility="gone" />
 </FrameLayout>

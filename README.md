@@ -3,8 +3,15 @@
 Browse websites that stream video through a native interface: their videos as cards, their menus as
 categories, their search and episodes. Videos play in the app's own fullscreen player.
 
-The website itself runs in a web view that is covered by the native screens and read by script. *Show web
-page* in the options menu uncovers it, for signing in or for pages that cannot be read.
+## No browser in the app
+
+- **Screens and menus are native.** No web page, web view or website dialog is ever shown.
+- **Playback is native.** Videos play only in the app's own player, never in a web page.
+- **Parsing is the only use of a browser engine.** A page may be read with a plain download or with an
+  off-screen browser engine, which many sites need because their pages are built by script. It only finds
+  videos, menus, search results, episodes and stream addresses. It is refused the video streams themselves.
+
+On Android, `PageParser` is the one class that uses the engine. It draws to a private display that nobody sees.
 
 ## Structure
 
@@ -13,7 +20,7 @@ page* in the options menu uncovers it, for signing in or for pages that cannot b
 | `shared/` | Kotlin Multiplatform, no Android code: site definitions, stream detection, page, menu and search support, address and language handling. Reused by the iOS app. |
 | `shared/assets/sites.json` | The built-in website list |
 | `shared/assets/page_tools.js` | Script run inside pages to find their videos, episodes, menus and search box |
-| `app/` | The Android screens: site list, native browsing over the web view, Media3 player |
+| `app/` | The Android screens: site list, native browsing, the off-screen page parser, Media3 player |
 | `../ios/` | Place for the iOS app |
 
 ## Adding a website
@@ -41,12 +48,13 @@ English, Simplified Chinese and Traditional Chinese. To add another, translate
 ## Limits
 
 - Videos are found by general rules (a picture that links to a page of the same site), so some sites will
-  show extra cards or none; *Show web page* still works there.
-- A player embedded from another domain cannot be started by script. If it does not start by itself, use
-  *Show web page* and press play there; the app then offers the stream.
+  show extra cards or none.
+- A player embedded from another domain cannot be started by script, so its stream is found only if it
+  starts by itself.
 - Major services (Netflix, YouTube, Disney+, ...) are blocked; the list is `UnsupportedSites`.
 - DRM-protected video is not supported.
-- Streams that load through a service worker are not detected; the page's own player still works.
+- Streams that load through a service worker are not detected.
+- Signing in to a website is not possible, as its pages are never shown.
 - Use it with sites that have the right to stream their content.
 
 ## Build

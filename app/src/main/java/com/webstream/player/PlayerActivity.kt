@@ -3,8 +3,8 @@ package com.webstream.player
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.os.Bundle
-import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
@@ -84,17 +84,18 @@ class PlayerActivity : AppCompatActivity() {
             }
     }
 
-    /** Sends the page's headers, plus the browser's cookies for whichever host each request goes to. */
+    /** Sends the page's headers, plus the site's cookies to the stream's own host only. */
     private fun dataSourceFactory(): ResolvingDataSource.Factory {
         val headers = intent.getBundleExtra(HEADERS)?.let { bundle ->
             bundle.keySet().associateWith { bundle.getString(it).orEmpty() }
         }.orEmpty()
+        val cookies = intent.getStringExtra(COOKIES)
+        val host = Uri.parse(intent.getStringExtra(URL)).host
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(headers)
         return ResolvingDataSource.Factory(http) { spec ->
-            val cookie = CookieManager.getInstance().getCookie(spec.uri.toString())
-            if (cookie == null) spec else spec.withAdditionalHeaders(mapOf("Cookie" to cookie))
+            if (cookies == null || spec.uri.host != host) spec else spec.withAdditionalHeaders(mapOf("Cookie" to cookies))
         }
     }
 
@@ -124,13 +125,15 @@ class PlayerActivity : AppCompatActivity() {
         private const val URL = "url"
         private const val MIME_TYPE = "mime_type"
         private const val HEADERS = "headers"
+        private const val COOKIES = "cookies"
         private const val POSITION = "position"
         private const val PLAY_WHEN_READY = "play_when_ready"
 
-        fun intent(context: Context, stream: DetectedStream): Intent =
+        fun intent(context: Context, stream: DetectedStream, cookies: String?): Intent =
             Intent(context, PlayerActivity::class.java)
                 .putExtra(URL, stream.url)
                 .putExtra(MIME_TYPE, stream.type.mimeType)
+                .putExtra(COOKIES, cookies)
                 .putExtra(HEADERS, Bundle().apply {
                     stream.headers.forEach { (name, value) -> putString(name, value) }
                 })

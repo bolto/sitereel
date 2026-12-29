@@ -9,7 +9,6 @@
     <string name="remove_site_question">要从网站列表中移除“%1$s”吗？</string>
     <string name="site_already_added">该网站已在列表中</string>
     <string name="reload">重新加载</string>
-    <string name="play_detected">播放视频（%1$d）</string>
     <string name="choose_stream">选择视频源</string>
     <string name="site_not_supported">不支持 %1$s，请使用其官方应用。</string>
     <string name="invalid_address">网址无效</string>
@@ -21,13 +20,11 @@
     <string name="no_menu">此页面未找到菜单</string>
     <string name="no_search">此页面未找到搜索框，请到网站首页重试。</string>
     <string name="more_options">更多选项</string>
-    <string name="show_web_page">显示网页</string>
-    <string name="show_videos">显示视频列表</string>
     <string name="no_videos">无法从此页面读取视频。</string>
     <string name="load_failed">无法加载页面：%1$s</string>
     <string name="finding_video">正在查找视频…</string>
     <string name="play">播放</string>
     <string name="episodes">选集</string>
     <string name="back">返回</string>
-    <string name="no_stream">未找到可播放的视频，请尝试显示网页。</string>
+    <string name="no_stream">未找到可播放的视频。</string>
 </resources>
