@@ -13,8 +13,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputLayout
 import com.webstream.shared.AddSiteError
 import com.webstream.shared.Site
 import com.webstream.shared.SiteRegistry
@@ -34,25 +37,33 @@ class SitesActivity : AppCompatActivity() {
         storage = SiteStorage(this)
         registry = storage.load()
 
+        val list = findViewById<ListView>(R.id.sites)
+        val add = findViewById<View>(R.id.add)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            view.updatePadding(bars.left, bars.top, bars.right, bars.bottom)
+            view.updatePadding(bars.left, bars.top, bars.right)
+            // The list scrolls behind the navigation bar, and far enough to clear the button.
+            list.updatePadding(bottom = bars.bottom + resources.getDimensionPixelSize(R.dimen.button_space))
+            add.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = bars.bottom + resources.getDimensionPixelSize(R.dimen.screen_margin)
+            }
             insets
         }
-        findViewById<ListView>(R.id.sites).apply {
+        list.apply {
             adapter = this@SitesActivity.adapter
             setOnItemClickListener { _, _, position, _ ->
                 startActivity(BrowserActivity.intent(this@SitesActivity, registry.all[position].url))
             }
         }
-        findViewById<View>(R.id.add).setOnClickListener { showAddDialog() }
+        add.setOnClickListener { showAddDialog() }
     }
 
     private fun showAddDialog() {
         val content = layoutInflater.inflate(R.layout.dialog_add_site, null)
         val address = content.findViewById<EditText>(R.id.address)
+        val addressField = content.findViewById<TextInputLayout>(R.id.address_field)
         val name = content.findViewById<EditText>(R.id.name)
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.add_site)
@@ -60,11 +71,13 @@ class SitesActivity : AppCompatActivity() {
             .setPositiveButton(R.string.add, null)
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+        address.doAfterTextChanged { addressField.error = null }
+        address.requestFocus()
         // Set here rather than in the builder so that the dialog stays open on a mistake.
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val typed = address.text.toString()
             val result = registry.add(typed, name.text.toString())
-            result.error?.let { address.error = describe(it, typed) }
+            result.error?.let { addressField.error = describe(it, typed) }
             result.registry?.let {
                 update(it)
                 dialog.dismiss()
@@ -89,6 +102,11 @@ class SitesActivity : AppCompatActivity() {
             .show()
     }
 
+    /** The first letter or character of the name. A code point, as some characters take two chars. */
+    private fun monogramOf(name: String): String =
+        name.codePoints().filter(Character::isLetterOrDigit).findFirst()
+            .let { if (it.isPresent) String(Character.toChars(it.asInt)).uppercase() else "" }
+
     private fun update(changed: SiteRegistry) {
         registry = changed
         storage.save(changed)
@@ -106,6 +124,7 @@ class SitesActivity : AppCompatActivity() {
             val site = getItem(position)
             val name = site.nameFor(resources.configuration.locales[0].toLanguageTag())
             view.findViewById<TextView>(R.id.name).text = name
+            view.findViewById<TextView>(R.id.monogram).text = monogramOf(name)
             view.findViewById<TextView>(R.id.host).text = WebAddress.displayHostOf(site.url)
             view.findViewById<View>(R.id.remove).apply {
                 isVisible = site in registry.added
