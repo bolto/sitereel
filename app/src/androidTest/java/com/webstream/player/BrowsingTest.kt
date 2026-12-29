@@ -60,6 +60,41 @@ class BrowsingTest : AppTest() {
     }
 
     @Test
+    fun replacesTheListThatComesAfterTheAddress() = assertReplacesTheList("router")
+
+    @Test
+    fun replacesTheListWhenOnlyTheEndOfTheAddressChanges() = assertReplacesTheList("query")
+
+    @Test
+    fun refreshAsksAgainForPageThatDoesNotCome() {
+        chooseCategory("Stuck")
+        await("the page to be asked for") { site.requests.firstOrNull { it.path == "/stuck-asked" } }
+        tap(view("refresh"))
+        await(card("Unstuck 1"))
+    }
+
+    private fun assertReplacesTheList(page: String) {
+        start(BrowserActivity.intent(context, site.url + page))
+        await(card("Old 1"))
+        chooseCategory("New")
+        await(card("New 1"))
+        awaitGone(card("Old 1"))
+        chooseCategory("Other")
+        await(card("Other 1"))
+        awaitGone(card("New 1"))
+    }
+
+    @Test
+    fun refreshLoadsThePageAgain() {
+        chooseCategory("Films")
+        await(card("Films 1"))
+        site.requests.clear()
+        tap(view("refresh"))
+        await("the page to be asked for again") { site.requests.firstOrNull { it.path == "/category/Films" } }
+        await(card("Films 1"))
+    }
+
+    @Test
     fun searches() {
         tap(view("search"))
         type(view("query"), "blue & 蓝")

@@ -62,6 +62,12 @@
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/refresh"
+                style="@style/Widget.WebStream.IconButton"
+                android:contentDescription="@string/reload"
+                android:src="@drawable/ic_refresh" />
+
+            <ImageButton
                 android:id="@+id/search"
                 style="@style/Widget.WebStream.IconButton"
                 android:contentDescription="@string/search"
