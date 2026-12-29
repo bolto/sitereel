@@ -96,6 +96,11 @@ class TestSite : AutoCloseable {
                 val query = URLDecoder.decode(target.substringAfter("q=", ""), "UTF-8")
                 html("Search", cards("Found $query", 1..3))
             }
+            "noisy" -> html("Noisy", """
+                <div id="late"></div><script>
+                  alert('$DIALOG_TEXT 1'); confirm('$DIALOG_TEXT 2'); prompt('$DIALOG_TEXT 3');
+                  document.getElementById('late').innerHTML = `${cards("Quiet", 1..3)}`;
+                </script>""")
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
             "picture" -> Response(200, "image/png", picture(parts[1]))
@@ -124,6 +129,7 @@ class TestSite : AutoCloseable {
               <li><a href="/category/Comedy">Comedy</a></li>
             </ul></li>
           <li><a href="/clips">Clips</a></li>
+          <li><a href="/noisy">Noisy</a></li>
         </ul></nav></header>
         <form role="search" action="/search"><input type="search" name="q"><button>Go</button></form>
         <main>$main</main></body></html>
@@ -192,5 +198,6 @@ class TestSite : AutoCloseable {
         const val PAGE_SIZE = 40
         const val EPISODES = 3
         const val WEB_ONLY_TEXT = "Only the web page says this"
+        const val DIALOG_TEXT = "Dialog of the page"
     }
 }

@@ -90,7 +90,7 @@ abstract class AppTest {
 
     protected fun text(id: Int, vararg values: Any): String = context.getString(id, *values)
 
-    // By ID wherever possible, as the covered web page has much of the same text.
+    // By ID wherever possible, as texts may appear more than once.
     protected fun view(id: String): BySelector = By.res(context.packageName, id)
     protected fun card(title: String): BySelector = view("name").text(title)
     protected fun category(title: String): BySelector = By.text(title).hasAncestor(view("categories"))
@@ -160,6 +160,8 @@ abstract class AppTest {
         await(view("player"))
         val first = playedSeconds()
         await("the video to advance past $first s") { true.takeIf { playedSeconds() > first } }
+        val inBrowser = site.requests.filter { !it.isFromApp && it.path.startsWith("/media/") }
+        assertTrue("Video loaded by the browser engine: ${inBrowser.map { it.path }}", inBrowser.isEmpty())
         val fetched = site.requests.filter { it.isFromApp && it.path.startsWith("/media/") }
         assertEquals(setOf(site.mediaPath(video, episode)), fetched.map { it.path }.toSet())
         assertTrue("Refused: ${fetched.map { it.status }}", fetched.all { it.status in 200..206 })

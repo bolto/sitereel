@@ -2,7 +2,6 @@ package com.webstream.player
 
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -11,13 +10,8 @@ import org.junit.Test
 /** Browsing a website through the native screen. */
 class BrowsingTest : AppTest() {
 
-    private val webOnlyText = By.text(TestSite.WEB_ONLY_TEXT)
-
     @Before
     fun open() = openSite()
-
-    @After
-    fun seeAllViews() = device.setCompressedLayoutHierarchy(false)
 
     @Test
     fun showsVideosAsCardsWithPictures() {
@@ -55,32 +49,19 @@ class BrowsingTest : AppTest() {
         scrollTo(card("Film 1"), Direction.UP)
     }
 
+    /** The browser engine is only for parsing, so nothing of it may be on the screen. */
     @Test
-    fun showsWebPageAndGoesBackToVideos() {
-        assertFalse(device.hasObject(view("address")))
-        chooseOption(R.string.show_web_page)
-        await(view("address").text(site.url))
-        await(webOnlyText)
-        awaitGone(view("videos"))
-
-        chooseOption(R.string.show_videos)
+    fun showsNothingOfTheWebPage() {
         await(card("Film 1"))
-        awaitGone(view("address"))
+        assertFalse(device.hasObject(By.clazz("android.webkit.WebView")))
+        assertFalse(device.hasObject(By.text(TestSite.WEB_ONLY_TEXT)))
     }
 
     @Test
-    fun coveredPageIsHiddenFromAccessibility() {
-        // Without its mark, the page underneath can be read, so its absence below means something.
-        await(webOnlyText)
-        // As screen readers see it: without the views that are marked as unimportant.
-        device.setCompressedLayoutHierarchy(true)
-        awaitGone(webOnlyText)
-        await(card("Film 1"))
-        assertFalse(device.hasObject(webOnlyText))
-    }
-
-    private fun chooseOption(title: Int) {
-        tap(view("more"))
-        tap(menuOption(text(title)))
+    fun neverShowsDialogsOfThePage() {
+        tap(category("Noisy"))
+        // The page only adds its cards once its dialogs have been answered.
+        await(card("Quiet 1"))
+        assertFalse(device.hasObject(By.textContains(TestSite.DIALOG_TEXT)))
     }
 }
