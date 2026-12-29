@@ -12,7 +12,7 @@
   var SEARCH_WORD = /search|query|keyword|搜索|搜寻|搜尋|查找|検索|검색|buscar|recherche|suche/i;
   var SEARCH_NAME = /^(q|s|k|wd|kw|key|keys|query|search|keyword|keywords|searchword)$/i;
   /** Entries for accounts, adverts and downloads, which lead to no videos. */
-  var NOT_A_CATEGORY = /^(log ?in|sign ?in|sign ?up|register|advertise|(立即|立刻)?(登录|登入|登錄|注册|註冊)(账号|帳號|賬號)?|(升级|升級|开通|開通)\s*VIP|消息|系统公告|系統公告|广告|廣告|手机端|手機端|电视盒子端|電視盒子端)$/i;
+  var NOT_A_CATEGORY = /^(log ?in|sign ?in|sign ?up|register|advertise|(立即|立刻)?(登录|登入|登錄|注册|註冊)(账号|帳號|賬號)?|(升级|升級|开通|開通)\s*VIP|消息|系统公告|系統公告|广告|廣告|手机端|手機端|电视盒子端|電視盒子端|(VIP|会员|會員)\s*(权益|權益|特权|特權|中心)|我的|个人中心|個人中心|my account|account|profile)$/i;
   var TEXT_TYPES = ['', 'text', 'search'];
 
   /** Like querySelectorAll, but also looks inside web components. */
@@ -62,6 +62,21 @@
     // Script-driven menus use plain elements. The pointer cursor is inherited, so take its origin.
     var parent = parentElementOf(element);
     return hasPointer(element) && !(parent && hasPointer(parent));
+  }
+
+  /**
+   * The entries of a menu that does not say what can be clicked, as on many pages made for phones:
+   * short texts, at least three side by side.
+   */
+  function plainEntries(container) {
+    function isShortText(element) {
+      return !element.children.length && /\S/.test(element.textContent) && element.textContent.trim().length <= 12;
+    }
+    return all('*', container).filter(function (element) {
+      return isShortText(element) && Array.prototype.filter.call(parentElementOf(element).children, function (other) {
+        return other.tagName === element.tagName && isShortText(other);
+      }).length >= 3;
+    });
   }
 
   function withText(elements) {
@@ -136,7 +151,9 @@
         elements.push(element);
         return item;
       };
-      all('*', container).filter(isClickable).forEach(function (element) {
+      var clickable = all('*', container).filter(isClickable);
+      if (!withText(clickable).length) clickable = plainEntries(container);
+      clickable.forEach(function (element) {
         var block = splitBlock(element);
         if (!block) return add(element, null);
         var label = add(block.label, null);
@@ -148,13 +165,20 @@
       });
     });
     window.__pageToolsMenu = elements;
-    return JSON.stringify(roots);
+    // Next to an entry for VIP videos, one that only says VIP is about membership.
+    var hasVipVideos = roots.some(function (entry) { return /^VIP./i.test(entry.title); });
+    return JSON.stringify(roots.filter(function (entry) {
+      return !(hasVipVideos && /^VIP$/i.test(entry.title) && !entry.children.length);
+    }));
   }
 
-  /** Follows an entry that has no address, using the index from the latest menu() call. */
-  function click(index) {
+  /**
+   * Follows an entry that has no address, using the index from the latest menu() call. False if the page
+   * no longer has the entry with that title.
+   */
+  function click(index, title) {
     var element = (window.__pageToolsMenu || [])[index];
-    if (!element || !element.isConnected) return false;
+    if (!element || !element.isConnected || (title && titleOf(element) !== title)) return false;
     element.click();
     return true;
   }
@@ -285,6 +309,20 @@
     return clean(titleOf(copy)) || titleOf(element);
   }
 
+  /** The text that stands out most, by its size and weight. */
+  function prominentText(root) {
+    var best = '';
+    var most = 0;
+    all('*', root).forEach(function (element) {
+      var text = element.children.length ? '' : clean(element.textContent);
+      if (text.length < 2 || NOT_A_TITLE.test(text)) return;
+      var style = getComputedStyle(element);
+      var weight = parseFloat(style.fontSize) * (parseInt(style.fontWeight, 10) >= 600 ? 1.2 : 1);
+      if (weight > most) { most = weight; best = text; }
+    });
+    return best;
+  }
+
   /** The link that a picture stands for: the one around it, or the only one right beside it. */
   function linkOf(picture) {
     for (var around = picture; around; around = parentElementOf(around)) {
@@ -303,6 +341,7 @@
     var here = location.href.split('#')[0];
     var byUrl = {};
     var cards = [];
+    var plain = [];
     all(PICTURES).forEach(function (picture) {
       var link = linkOf(picture);
       if (!(isBig(picture, 80, 50) || (link && isBig(link, 80, 50))) || isInFrame(picture)) return;
@@ -312,10 +351,16 @@
       if ((!image && picture.tagName !== 'IMG') || url === undefined) return;
       // Some sites have no links, and open a video by script when its picture is clicked.
       var scripted = !url && hasPointer(picture);
+      if (!url && !scripted && image && isBig(picture, 80, 50)) {
+        plain.push({ url: null, image: image, picture: picture, link: null, plain: true });
+      }
       if (!scripted && (!url || url.split('#')[0] === here || byUrl[url])) return;
       if (url) byUrl[url] = true;
       cards.push({ url: scripted ? null : url, image: image, picture: picture, link: link });
     });
+
+    // Some pages do not say that their pictures can be clicked. Then a list of alike ones will do.
+    if (!cards.length) cards = plain;
 
     // A card reaches up to the last element that holds no other card.
     var held = new Map();
@@ -330,28 +375,39 @@
         if (!above || held.get(above) > 1 || /^(BODY|MAIN)$/.test(above.tagName)) break;
         root = above;
       }
+      card.root = root;
       var sameLink = card.url ? all('a', root).filter(function (link) { return addressOf(link) === card.url; }) : [];
       var texts = all('h1, h2, h3, h4, h5, h6', root).map(headingOf)
         .concat(sameLink.concat(all('[class*="title"], [class*="name"]', root)).map(titleOf));
       (card.link ? [card.link] : []).concat(sameLink).forEach(function (link) {
         texts.push(link.getAttribute('title'), link.getAttribute('aria-label'));
       });
-      texts.push(card.picture.getAttribute('alt'), titleOf(root));
+      texts.push(card.picture.getAttribute('alt'), prominentText(root));
       card.titles = texts.map(clean).filter(function (text, index, list) {
         return text.length > 1 && !NOT_A_TITLE.test(text) && list.indexOf(text) === index;
       });
+      card.text = clean(titleOf(root));
       card.titles.forEach(function (text) { uses[text] = (uses[text] || 0) + 1; });
     });
-    var scriptedCards = window.__pageToolsCards = {};
-    return cards.map(function (card) {
+    // Kept while the address is the same, as a page may take cards out that the app still shows.
+    if (window.__pageToolsCardsOf !== here) window.__pageToolsCards = {};
+    window.__pageToolsCardsOf = here;
+    var kept = window.__pageToolsCards;
+    var scriptedCards = {};
+    return cards.filter(function (card) {
+      return !card.plain || cards.filter(function (other) {
+        return other.root.parentNode === card.root.parentNode && other.root.tagName === card.root.tagName;
+      }).length >= 3;
+    }).map(function (card) {
       // Text that is on several cards, such as "Play video", names none of them.
       var title = card.titles.filter(function (text) { return uses[text] === 1; })[0] ||
-        card.titles.filter(function (text) { return uses[text] < 3; })[0];
+        card.titles.filter(function (text) { return uses[text] < 3; })[0] ||
+        (NOT_A_TITLE.test(card.text) ? '' : card.text);
       if (!title) return null;
       // Without an address, a card is told apart by its name.
       var url = card.url || here + '#video=' + encodeURIComponent(title);
       if (!card.url && scriptedCards[url]) return null;
-      if (!card.url) scriptedCards[url] = card.picture;
+      if (!card.url) kept[url] = scriptedCards[url] = card.picture;
       return { title: title.slice(0, 200), url: url, image: card.image, scripted: !card.url };
     }).filter(Boolean).slice(0, MAX_VIDEOS);
   }
@@ -410,7 +466,8 @@
     });
     return JSON.stringify({
       url: location.href, title: pageTitle(), videos: videos(),
-      episodes: episodes(), next: nextPage(), hasPlayer: players().length > 0, media: media
+      episodes: episodes(), next: nextPage(), hasPlayer: players().length > 0, media: media,
+      size: document.getElementsByTagName('*').length
     });
   }
 

@@ -62,6 +62,9 @@ English, Simplified Chinese and Traditional Chinese. To add another, translate
 
 - Videos are found by general rules (a picture that links to a page of the same site), so some sites will
   show extra cards or none.
+- Menu entries for accounts, membership, adverts and downloads are left out, as they lead to no videos.
+- A page is taken to have no videos once it has loaded and not changed for 3 seconds. Videos that appear
+  later are still added, for about 30 seconds.
 - A player embedded from another domain cannot be started by script, so its stream is found only if it
   starts by itself.
 - A site that sends visitors to a new domain by script, not by server redirect, stays on the old page. Add

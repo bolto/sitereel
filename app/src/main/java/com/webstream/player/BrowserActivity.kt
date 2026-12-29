@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -75,6 +76,21 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private val handler = Handler(Looper.getMainLooper())
     private var readsLeft = 0
 
+    /** When the current page was asked for, when it last changed, and how large it was then. */
+    private var askedAt = 0L
+    private var changedAt = 0L
+    private var pageSize = 0
+
+    /** When the page was last scrolled on to load its pictures. */
+    private var scrolledAt = 0L
+
+    /** What the page showed before it changed its address by script, which it may show a moment longer. */
+    private var leftTitles: Set<String> = emptySet()
+
+    /** The page that the categories shown are from, and one to choose once that page is back. */
+    private var menuUrl: String? = null
+    private var wanted: MenuEntry? = null
+
     /** Streams seen on the current page, keyed by URL. Main thread only. */
     private val streams = LinkedHashMap<String, DetectedStream>()
 
@@ -115,6 +131,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             opened = null
             playWhenFound = false
             appending = false
+            wanted = null
             parser.goBack()
         }
 
@@ -171,6 +188,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         if (UnsupportedSites.matches(url)) return onUnsupported(url)
         opened = from
         playWhenFound = from != null
+        wanted = null
         appending = false
         clearPage()
         // Stops reading the old page at once. An address within the same page is not requested.
@@ -207,6 +225,10 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         error = null
         askedPageToPlay = false
         if (!appending) videos.clear()
+        askedAt = SystemClock.uptimeMillis()
+        changedAt = askedAt
+        pageSize = 0
+        leftTitles = emptySet()
         handler.removeCallbacks(readPage)
         readsLeft = READS
         updateContent()
@@ -227,23 +249,40 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             pageTools.parsePage(result)?.let(::onPageRead)
             readsLeft--
             updateContent()
-            if (readsLeft > 0) handler.postDelayed(readPage, READ_INTERVAL_MS)
+            if (readsLeft > 0) handler.postDelayed(readPage, if (readsLeft > SLOW_READS) FAST_READ_MS else SLOW_READ_MS)
         }
         parser.run(pageTools.menuScript(parser.site)) { result ->
             val entries = pageTools.parseMenu(result)
             // Kept from the last page that had one, as the page of a video may not.
-            if (entries.isNotEmpty()) categories.showChips(entries, { it.title }, ::chooseCategory)
-            if (entries.isNotEmpty()) categories.selectChip(entries.indexOfFirst(::isOpen))
+            if (entries.isEmpty() || url != pageUrl || requested) return@run
+            menuUrl = url
+            categories.showChips(entries, { it.title }, ::chooseCategory)
+            categories.selectChip(entries.indexOfFirst(::isOpen))
+            val again = wanted ?: return@run
+            entries.flatMap { listOf(it) + it.children }.firstOrNull { it.title == again.title }?.let {
+                wanted = null
+                follow(it)
+            }
         }
     }
 
     private fun onPageRead(latest: PageContent) {
         // A page may put its player away once that is refused the stream.
         val read = latest.copy(hasPlayer = latest.hasPlayer || page?.hasPlayer == true)
+        val now = SystemClock.uptimeMillis()
+        // Mostly the videos of the page before means that this one is still to replace them.
+        if (now - askedAt < LEFT_PAGE_MS && read.videos.count { it.title in leftTitles } * 2 > read.videos.size) return
+        if (read.size != pageSize) {
+            pageSize = read.size
+            changedAt = now
+        }
         page = read
         read.videos.forEach { videos[it.url] = if (it.image != null) it else it.copy(image = videos[it.url]?.image) }
         // Many sites load a picture only once it has been scrolled to.
-        if (read.videos.any { it.image == null }) parser.run(pageTools.moreScript())
+        if (read.videos.any { it.image == null } && now - scrolledAt >= SCROLL_MS) {
+            scrolledAt = now
+            parser.run(pageTools.moreScript())
+        }
         if (read.hasPlayer) {
             val headers = mapOf("Referer" to read.url, "User-Agent" to parser.userAgent)
             read.media.filter { it !in streams && !parser.isBlocked(it) }
@@ -292,11 +331,15 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         title.text = parser.site?.nameFor(resources.configuration.locales[0].toLanguageTag())
             ?: pageUrl?.let(WebAddress::displayHostOf)
         val nothing = !isVideo && videos.isEmpty()
-        loading.isVisible = nothing && error == null && readsLeft > 0
+        loading.isVisible = nothing && error == null && readsLeft > 0 && !isSettled()
         empty.isVisible = nothing && !loading.isVisible
         emptyText.text = error?.let { getString(R.string.load_failed, it) } ?: getString(R.string.no_videos)
         emptyIcon.setImageResource(if (error != null) R.drawable.ic_error else R.drawable.ic_movie)
     }
+
+    /** Whether the page has loaded and stopped changing. It is still read for a while, in case it goes on. */
+    private fun isSettled(): Boolean =
+        page != null && parser.isLoaded && SystemClock.uptimeMillis() - changedAt >= SETTLED_MS
 
     private fun isNearEnd(): Boolean {
         val last = (list.layoutManager as GridLayoutManager).findLastVisibleItemPosition()
@@ -334,7 +377,14 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     private fun follow(entry: MenuEntry) {
         val url = entry.url
-        if (url != null) open(url) else parser.runTap(pageTools.clickScript(entry))
+        if (url != null) return open(url)
+        parser.runTap(pageTools.clickScript(entry)) { found ->
+            // The page may have changed to one without this menu. Then go back to where it was.
+            val menuPage = menuUrl
+            if (found == "true" || menuPage == null || isDestroyed) return@runTap
+            open(menuPage)
+            wanted = entry
+        }
     }
 
     private fun showSearchDialog() {
@@ -427,9 +477,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val before = pageUrl
         if (requested || before == null || before == url) return
         pageUrl = url
+        val titles = videos.values.mapTo(HashSet()) { it.title }
         // A new path is a new page. Sites also adjust the rest of the address of the same one.
         if (before.substringBefore('#').substringBefore('?') != url.substringBefore('#').substringBefore('?')) {
             clearPage()
+            leftTitles = titles
             startReading()
         }
     }
@@ -469,8 +521,15 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     companion object {
         private const val URL = "url"
-        private const val READS = 30
-        private const val READ_INTERVAL_MS = 1000L
+
+        /** A new page is read often at first, as that is when its list appears, and then less so. */
+        private const val READS = 42
+        private const val SLOW_READS = 26
+        private const val FAST_READ_MS = 250L
+        private const val SLOW_READ_MS = 1000L
+        private const val SETTLED_MS = 3000L
+        private const val SCROLL_MS = 700L
+        private const val LEFT_PAGE_MS = 1500L
 
         fun intent(context: Context, url: String): Intent =
             Intent(context, BrowserActivity::class.java).putExtra(URL, url)
