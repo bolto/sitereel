@@ -64,3 +64,20 @@ Open this folder in Android Studio, or with JDK 17+ and the Android SDK (platfor
     ./gradlew :app:assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
     ./gradlew :shared:jvmTest          # does not need the Android SDK
     node tools/test_page_tools.js      # needs Chrome
+
+## Tests
+
+`app/src/androidTest` drives the app on a device or emulator (Android 8 or later, screen unlocked), against a
+small website that the tests serve themselves, so no internet is needed:
+
+    ./gradlew :app:connectedDebugAndroidTest
+
+The tests set the device's own website list aside and put it back afterwards. **Gradle may uninstall the app
+when it finishes, though, which erases that list.** To keep it, install and run the tests by hand:
+
+    ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+    adb install -r app/build/outputs/apk/debug/app-debug.apk
+    adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    adb shell am instrument -w com.webstream.player.test/androidx.test.runner.AndroidJUnitRunner
+
+Add `-e class com.webstream.player.PlaybackTest` after `-w` to run only one class.
