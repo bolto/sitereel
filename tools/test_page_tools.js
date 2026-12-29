@@ -152,6 +152,20 @@ async function tests({ run, open }) {
       assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify(found[1].url)})`), true);
       assert.strictEqual(await run('window.hit'), '1');
     },
+    'account and advert entries are not categories': async () => {
+      await page('<nav><a href="/m">电影</a><a href="/l">立即登录</a><a href="/a">广告</a><a href="/s">Sign in</a><a href="/v">VIP蓝光影院</a></nav>');
+      assert.deepStrictEqual(outline(await menu()), ['电影', 'VIP蓝光影院']);
+    },
+    'subtitle inside a heading is left out': async () => {
+      await page(['沙丘2', '起义'].map((name, i) => `<div><a href="/v/${i}"><img src="/${i}.jpg" width="150" height="90"></a>
+        <h4>${name} <p>Actor ${i}</p></h4></div>`).join(''));
+      assert.deepStrictEqual((await read()).videos.map(v => v.title), ['沙丘2', '起义']);
+    },
+    'scrolls the panel that scrolls instead of the window': async () => {
+      await page('<div id="side" style="height:500px;width:60px;overflow:auto"><p style="height:9000px"></p></div><div id="panel" style="position:fixed;inset:0;overflow-y:auto"><p style="height:5000px"></p></div>');
+      await run(`${tools}.more()`);
+      assert.strictEqual(await run('panel.scrollTop > 500 && side.scrollTop === 0'), true);
+    },
     'player that has no address yet': async () => {
       await page('<video width="320" height="180"></video><video src="" width="320" height="180"></video>');
       const found = await read();

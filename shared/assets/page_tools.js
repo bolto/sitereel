@@ -11,6 +11,8 @@
   var MENU_ENTRY_CLASS = /item|drop|parent|has-/i;
   var SEARCH_WORD = /search|query|keyword|搜索|搜寻|搜尋|查找|検索|검색|buscar|recherche|suche/i;
   var SEARCH_NAME = /^(q|s|k|wd|kw|key|keys|query|search|keyword|keywords|searchword)$/i;
+  /** Entries for accounts, adverts and downloads, which lead to no videos. */
+  var NOT_A_CATEGORY = /^(log ?in|sign ?in|sign ?up|register|advertise|(立即|立刻)?(登录|登入|登錄|注册|註冊)(账号|帳號|賬號)?|(升级|升級|开通|開通)\s*VIP|消息|系统公告|系統公告|广告|廣告|手机端|手機端|电视盒子端|電視盒子端)$/i;
   var TEXT_TYPES = ['', 'text', 'search'];
 
   /** Like querySelectorAll, but also looks inside web components. */
@@ -122,7 +124,7 @@
       var add = function (element, parent) {
         var title = titleOf(element);
         var url = addressOf(element);
-        if (!title || title.length > MAX_TITLE || url === undefined) return null;
+        if (!title || title.length > MAX_TITLE || NOT_A_CATEGORY.test(title) || url === undefined) return null;
         // The same menu is often present twice, for wide and for narrow screens. Within one menu,
         // though, entries without an address may share a title, such as a genre of both films and TV.
         var key = title + '\n' + url;
@@ -276,6 +278,13 @@
     return address ? resolve(address) : null;
   }
 
+  /** A heading's own text, without a subtitle such as the cast that some sites nest inside it. */
+  function headingOf(element) {
+    var copy = element.cloneNode(true);
+    all('p, small', copy).forEach(function (child) { child.remove(); });
+    return clean(titleOf(copy)) || titleOf(element);
+  }
+
   /** The link that a picture stands for: the one around it, or the only one right beside it. */
   function linkOf(picture) {
     for (var around = picture; around; around = parentElementOf(around)) {
@@ -322,7 +331,8 @@
         root = above;
       }
       var sameLink = card.url ? all('a', root).filter(function (link) { return addressOf(link) === card.url; }) : [];
-      var texts = all('h1, h2, h3, h4, h5, h6', root).concat(sameLink, all('[class*="title"], [class*="name"]', root)).map(titleOf);
+      var texts = all('h1, h2, h3, h4, h5, h6', root).map(headingOf)
+        .concat(sameLink.concat(all('[class*="title"], [class*="name"]', root)).map(titleOf));
       (card.link ? [card.link] : []).concat(sameLink).forEach(function (link) {
         texts.push(link.getAttribute('title'), link.getAttribute('aria-label'));
       });
@@ -421,8 +431,19 @@
     return true;
   }
 
+  /** The largest part of the page that scrolls by itself, for sites where the window does not. */
+  function scrollPanel() {
+    return all('*', document.body).filter(function (element) {
+      return element.scrollHeight > element.clientHeight + 50 &&
+        element.clientHeight >= window.innerHeight / 2 && element.clientWidth >= window.innerWidth / 2 &&
+        /auto|scroll|overlay/.test(getComputedStyle(element).overflowY);
+    }).sort(function (a, b) { return b.scrollHeight - a.scrollHeight; })[0] || null;
+  }
+
   /** Scrolls on, as many sites add videos only then. In steps, as some drop those out of view. */
   function more() {
+    var panel = scrollPanel();
+    if (panel) panel.scrollTop += panel.clientHeight * 0.9;
     window.scrollBy(0, window.innerHeight * 2);
     return true;
   }
