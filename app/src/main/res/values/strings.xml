@@ -1,0 +1,33 @@
+<resources>
+    <string name="app_name">Web Stream Player</string>
+    <string name="address_hint">Website address</string>
+    <string name="name_hint">Name (optional)</string>
+    <string name="add_site">Add website</string>
+    <string name="add">Add</string>
+    <string name="remove">Remove</string>
+    <string name="remove_site">Remove %1$s</string>
+    <string name="remove_site_question">Remove %1$s from your websites?</string>
+    <string name="site_already_added">This website is already in your list</string>
+    <string name="reload">Reload</string>
+    <string name="play_detected">Play video (%1$d)</string>
+    <string name="choose_stream">Choose a stream</string>
+    <string name="site_not_supported">%1$s is not supported. Please use its official app.</string>
+    <string name="invalid_address">That is not a valid web address</string>
+    <string name="playback_failed">Playback failed: %1$s</string>
+    <string name="search">Search this website</string>
+    <string name="search_hint">Title or keyword</string>
+    <string name="site_menu">Website menu</string>
+    <string name="all_of">All: %1$s</string>
+    <string name="no_menu">No menu was found on this page</string>
+    <string name="no_search">No search box was found on this page. Try the website\'s home page.</string>
+    <string name="more_options">More options</string>
+    <string name="show_web_page">Show web page</string>
+    <string name="show_videos">Show videos</string>
+    <string name="no_videos">No videos could be read from this page.</string>
+    <string name="load_failed">The page could not be loaded: %1$s</string>
+    <string name="finding_video">Finding the video…</string>
+    <string name="play">Play</string>
+    <string name="episodes">Episodes</string>
+    <string name="back">Back</string>
+    <string name="no_stream">No playable video was found. Try the web page.</string>
+</resources>

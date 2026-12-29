@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.WebStream" parent="Theme.Material3.DayNight.NoActionBar" />
+
+    <style name="Theme.WebStream.Player" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

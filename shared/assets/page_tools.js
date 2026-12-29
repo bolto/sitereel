@@ -1,0 +1,431 @@
+// Reads a website's videos, menus and search box, so that apps can offer them natively.
+// Runs inside the page, in Android's WebView and iOS's WKWebView alike; PageTools.kt builds the
+// calls and reads the results. Results are JSON text because both platforms can return that.
+(function () {
+  'use strict';
+
+  var MAX_ITEMS = 300;
+  var MAX_TITLE = 40;
+  var MENU_CLASS = /(^|[-_\s])(nav|navbar|navigation|menu|submenu|tabs?|category|categories|genres?|filters?|channels?)([-_\s]|$)/i;
+  var SUBMENU = 'ul, ol, dl, [class*="sub"], [class*="drop"], [class*="child"]';
+  var MENU_ENTRY_CLASS = /item|drop|parent|has-/i;
+  var SEARCH_WORD = /search|query|keyword|搜索|搜寻|搜尋|查找|検索|검색|buscar|recherche|suche/i;
+  var SEARCH_NAME = /^(q|s|k|wd|kw|key|keys|query|search|keyword|keywords|searchword)$/i;
+  var TEXT_TYPES = ['', 'text', 'search'];
+
+  /** Like querySelectorAll, but also looks inside web components. */
+  function all(selector, root) {
+    var found = [];
+    Array.prototype.forEach.call((root || document).querySelectorAll('*'), function (element) {
+      if (element.matches(selector)) found.push(element);
+      if (element.shadowRoot) found = found.concat(all(selector, element.shadowRoot));
+    });
+    return found;
+  }
+
+  /** The parent, stepping out of a web component where needed. */
+  function parentElementOf(element) {
+    return element.parentElement || element.getRootNode().host || null;
+  }
+
+  function classOf(element) {
+    return element.getAttribute('class') || '';
+  }
+
+  function hints(element) {
+    return ['id', 'class', 'name', 'type', 'placeholder', 'aria-label', 'title', 'action', 'role']
+      .map(function (name) { return element.getAttribute(name) || ''; }).join(' ');
+  }
+
+  // ---- Menu ----
+
+  function menuContainers(selector) {
+    var found = selector ? all(selector) : all('*', document.body).filter(function (element) {
+      return /^(NAV|HEADER)$/.test(element.tagName) ||
+        /^(navigation|menu|menubar|tablist)$/.test(element.getAttribute('role') || '') ||
+        (element.tagName !== 'MAIN' && MENU_CLASS.test(classOf(element) + ' ' + element.id));
+    });
+    // Keep the outermost of nested menus; the inner ones are its submenus.
+    return found.filter(function (element) {
+      return !found.some(function (other) { return other !== element && other.contains(element); });
+    });
+  }
+
+  function hasPointer(element) {
+    return getComputedStyle(element).cursor === 'pointer';
+  }
+
+  function isClickable(element) {
+    if (element.matches('a, button, [role="menuitem"], [role="tab"], [role="link"]')) return true;
+    // Script-driven menus use plain elements. The pointer cursor is inherited, so take its origin.
+    var parent = parentElementOf(element);
+    return hasPointer(element) && !(parent && hasPointer(parent));
+  }
+
+  function withText(elements) {
+    return Array.prototype.filter.call(elements, function (element) { return titleOf(element); });
+  }
+
+  /**
+   * Splits a clickable block made of a label followed by a list, as hover menus often are, into
+   * those parts. Returns null for an ordinary entry.
+   */
+  function splitBlock(element) {
+    if (element.matches('a, button')) return null;
+    var parts = withText(element.children);
+    if (parts.length !== 2) return null;
+    var entries = withText(parts[1].children);
+    return entries.length ? { label: parts[0], entries: entries } : null;
+  }
+
+  function titleOf(element) {
+    // Leave out any submenu nested inside the entry itself.
+    var copy = element.cloneNode(true);
+    all('ul, ol, dl, script, style, svg', copy).forEach(function (child) { child.remove(); });
+    return (copy.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function siteOf(host) {
+    return host.split('.').slice(-2).join('.');
+  }
+
+  /** The address an entry leads to, null if it only works by clicking, or undefined to skip it. */
+  function addressOf(element) {
+    var href = element.tagName === 'A' ? (element.getAttribute('href') || '').trim() : '';
+    if (!href || href === '#' || /^javascript:/i.test(href)) return null;
+    if (!/^https?:$/.test(element.protocol)) return undefined;
+    return siteOf(element.hostname) === siteOf(location.hostname) ? element.href : undefined;
+  }
+
+  function parentOf(item, items, container) {
+    var above = item.element.parentElement;
+    var submenu = above && above.closest(SUBMENU);
+    while (submenu && submenu !== container && container.contains(submenu)) {
+      var owner = submenu.parentElement;
+      if (owner && owner !== container && (/^(LI|DD)$/.test(owner.tagName) || MENU_ENTRY_CLASS.test(classOf(owner)))) {
+        var parents = items.filter(function (other) {
+          return owner.contains(other.element) && !submenu.contains(other.element);
+        });
+        if (parents.length === 1) return parents[0];
+      }
+      submenu = owner && owner.closest(SUBMENU);
+    }
+    return null;
+  }
+
+  function menu(selector) {
+    var roots = [];
+    var elements = [];
+    var seen = {};
+    menuContainers(selector).forEach(function (container) {
+      var items = [];
+      var add = function (element, parent) {
+        var title = titleOf(element);
+        var url = addressOf(element);
+        if (!title || title.length > MAX_TITLE || url === undefined) return null;
+        // The same menu is often present twice, for wide and for narrow screens. Within one menu,
+        // though, entries without an address may share a title, such as a genre of both films and TV.
+        var key = title + '\n' + url;
+        if (seen[key] && (url || seen[key] !== container)) return null;
+        if (elements.length >= MAX_ITEMS) return null;
+        seen[key] = container;
+        var item = { element: element, parent: parent, entry: { index: elements.length, title: title, url: url, children: [] } };
+        items.push(item);
+        elements.push(element);
+        return item;
+      };
+      all('*', container).filter(isClickable).forEach(function (element) {
+        var block = splitBlock(element);
+        if (!block) return add(element, null);
+        var label = add(block.label, null);
+        if (label) block.entries.forEach(function (entry) { add(entry, label); });
+      });
+      items.forEach(function (item) {
+        var parent = item.parent || parentOf(item, items, container);
+        (parent ? parent.entry.children : roots).push(item.entry);
+      });
+    });
+    window.__pageToolsMenu = elements;
+    return JSON.stringify(roots);
+  }
+
+  /** Follows an entry that has no address, using the index from the latest menu() call. */
+  function click(index) {
+    var element = (window.__pageToolsMenu || [])[index];
+    if (!element || !element.isConnected) return false;
+    element.click();
+    return true;
+  }
+
+  // ---- Search ----
+
+  function searchScore(input) {
+    if (TEXT_TYPES.indexOf((input.getAttribute('type') || '').toLowerCase()) < 0) return 0;
+    if (input.disabled || input.readOnly) return 0;
+    var score = 0;
+    if (input.type === 'search') score += 4;
+    if (SEARCH_NAME.test(input.name)) score += 3;
+    if (SEARCH_WORD.test(hints(input))) score += 3;
+    if (input.form && SEARCH_WORD.test(hints(input.form))) score += 2;
+    if (input.closest('[role="search"], [class*="search"], [id*="search"]')) score += 2;
+    if (score && input.offsetParent) score += 1; // Prefer one that is visible.
+    return score;
+  }
+
+  function searchBox(selector) {
+    if (selector) return all(selector)[0] || null;
+    return all('input').map(function (input) { return { input: input, score: searchScore(input) }; })
+      .filter(function (candidate) { return candidate.score > 0; })
+      .sort(function (a, b) { return b.score - a.score; })
+      .map(function (candidate) { return candidate.input; })[0] || null;
+  }
+
+  /** Looks near the box for the button that starts the search. */
+  function searchButton(input) {
+    var area = input.parentElement;
+    for (var level = 0; area && area !== document.body && level < 3; level++, area = area.parentElement) {
+      var button = all('button, a, i, span, div, svg, img, input[type="button"]', area).filter(function (element) {
+        return !element.contains(input) && hasPointer(element) &&
+          SEARCH_WORD.test(hints(element) + ' ' + (element.textContent || '').slice(0, 20));
+      })[0];
+      if (button) return button;
+    }
+    return null;
+  }
+
+  function pressEnter(input) {
+    ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+      input.dispatchEvent(new KeyboardEvent(type, {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true
+      }));
+    });
+  }
+
+  /** Types into the page's own search box and submits it. Returns false if there is none. */
+  function search(text, selector) {
+    var input = searchBox(selector);
+    if (!input) return false;
+    input.focus();
+    // Frameworks such as React replace the value property, so use the browser's own setter.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+
+    // Frameworks apply the new value a moment later, so submit after that.
+    setTimeout(function () {
+      var form = input.form;
+      if (form) form.target = '_self';
+      var submit = form && form.querySelector('[type="submit"], button:not([type])');
+      var button = submit || searchButton(input);
+      if (button) button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      else if (form && form.hasAttribute('action')) form.requestSubmit ? form.requestSubmit() : form.submit();
+      else pressEnter(input);
+      input.blur();
+    }, 100);
+    return true;
+  }
+
+  // ---- Videos ----
+
+  var PICTURES = 'img, video, [data-original], [data-src], [data-bg], [style*="background"]';
+  var NEXT_PAGE = /^(next|next page|older posts|下一页|下一頁|下页|下頁|后一页|後一頁|次へ|›|»|>|>>)$/i;
+  var EPISODE = /^(第\s*\d+\s*[集话話回期]|\d{1,3}|(ep|episode|e)\.?\s*\d+)$/i;
+  var NOT_A_TITLE = /^([\d:.\s%]+|png|jpe?g|gif|webp|svg|image|img|pic|picture|poster|cover|thumbnail|图片|圖片|封面)$/i;
+  var MAX_VIDEOS = 300;
+
+  function clean(text) {
+    return (text || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function isBig(element, width, height) {
+    var box = element.getBoundingClientRect();
+    return box.width >= width && box.height >= height;
+  }
+
+  function hasAncestor(element, test) {
+    for (var above = element; above; above = parentElementOf(above)) if (test(above)) return true;
+    return false;
+  }
+
+  /** Whether the element belongs to the site's frame rather than to the content of the page. */
+  function isInFrame(element) {
+    var isContent = false;
+    return hasAncestor(element, function (above) {
+      if (/^(MAIN|ARTICLE)$/.test(above.tagName)) isContent = true;
+      return !isContent && (/^(HEADER|NAV|FOOTER)$/.test(above.tagName) ||
+        /^(banner|navigation|contentinfo)$/.test(above.getAttribute('role') || ''));
+    });
+  }
+
+  function resolve(address) {
+    try {
+      var url = new URL(address, document.baseURI);
+      return /^https?:$/.test(url.protocol) ? url.href : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function imageOf(element) {
+    // Pages that load pictures late keep the real address in an attribute, with a filler in src.
+    var late = ['data-original', 'data-src', 'data-lazy-src', 'data-bg']
+      .map(function (name) { return element.getAttribute(name); }).filter(Boolean)[0];
+    var background = /url\(["']?(.*?)["']?\)/.exec(getComputedStyle(element).backgroundImage);
+    var address = late || (element.tagName === 'VIDEO' ? element.poster : element.currentSrc || element.src) ||
+      (background && background[1]);
+    return address ? resolve(address) : null;
+  }
+
+  /** The link that a picture stands for: the one around it, or the only one right beside it. */
+  function linkOf(picture) {
+    for (var around = picture; around; around = parentElementOf(around)) {
+      if (around.tagName === 'A') return around;
+    }
+    var above = picture.parentElement;
+    for (var level = 0; above && level < 3; level++, above = above.parentElement) {
+      if (above.querySelectorAll(PICTURES).length > 1) return null;
+      var links = above.querySelectorAll('a[href]');
+      if (links.length) return links[0];
+    }
+    return null;
+  }
+
+  function videos() {
+    var here = location.href.split('#')[0];
+    var byUrl = {};
+    var cards = [];
+    all(PICTURES).forEach(function (picture) {
+      var link = linkOf(picture);
+      if (!(isBig(picture, 80, 50) || (link && isBig(link, 80, 50))) || isInFrame(picture)) return;
+      var url = link && addressOf(link);
+      var image = imageOf(picture);
+      // A picture that is still to load has none yet, but its card is already there.
+      if ((!image && picture.tagName !== 'IMG') || url === undefined) return;
+      // Some sites have no links, and open a video by script when its picture is clicked.
+      var scripted = !url && hasPointer(picture);
+      if (!scripted && (!url || url.split('#')[0] === here || byUrl[url])) return;
+      if (url) byUrl[url] = true;
+      cards.push({ url: scripted ? null : url, image: image, picture: picture, link: link });
+    });
+
+    // A card reaches up to the last element that holds no other card.
+    var held = new Map();
+    cards.forEach(function (card) {
+      for (var above = card.picture; above; above = parentElementOf(above)) held.set(above, (held.get(above) || 0) + 1);
+    });
+    var uses = {};
+    cards.forEach(function (card) {
+      var root = card.picture;
+      for (var level = 0; level < 8; level++) {
+        var above = parentElementOf(root);
+        if (!above || held.get(above) > 1 || /^(BODY|MAIN)$/.test(above.tagName)) break;
+        root = above;
+      }
+      var sameLink = card.url ? all('a', root).filter(function (link) { return addressOf(link) === card.url; }) : [];
+      var texts = all('h1, h2, h3, h4, h5, h6', root).concat(sameLink, all('[class*="title"], [class*="name"]', root)).map(titleOf);
+      (card.link ? [card.link] : []).concat(sameLink).forEach(function (link) {
+        texts.push(link.getAttribute('title'), link.getAttribute('aria-label'));
+      });
+      texts.push(card.picture.getAttribute('alt'), titleOf(root));
+      card.titles = texts.map(clean).filter(function (text, index, list) {
+        return text.length > 1 && !NOT_A_TITLE.test(text) && list.indexOf(text) === index;
+      });
+      card.titles.forEach(function (text) { uses[text] = (uses[text] || 0) + 1; });
+    });
+    var scriptedCards = window.__pageToolsCards = {};
+    return cards.map(function (card) {
+      // Text that is on several cards, such as "Play video", names none of them.
+      var title = card.titles.filter(function (text) { return uses[text] === 1; })[0] ||
+        card.titles.filter(function (text) { return uses[text] < 3; })[0];
+      if (!title) return null;
+      // Without an address, a card is told apart by its name.
+      var url = card.url || here + '#video=' + encodeURIComponent(title);
+      if (!card.url && scriptedCards[url]) return null;
+      if (!card.url) scriptedCards[url] = card.picture;
+      return { title: title.slice(0, 200), url: url, image: card.image, scripted: !card.url };
+    }).filter(Boolean).slice(0, MAX_VIDEOS);
+  }
+
+  /** Opens a card that has no address, as if its picture were clicked. */
+  function openCard(url) {
+    var picture = (window.__pageToolsCards || {})[url];
+    if (!picture || !picture.isConnected) return false;
+    picture.click();
+    return true;
+  }
+
+  function episodes() {
+    var seen = {};
+    var found = all('a[href]').filter(function (link) {
+      var url = addressOf(link);
+      if (!url || seen[url] || !EPISODE.test(clean(link.textContent)) || isInFrame(link)) return false;
+      if (hasAncestor(link, function (above) { return /pag(e|ination)/i.test(classOf(above)) && above.tagName !== 'BODY'; })) return false;
+      return (seen[url] = true);
+    }).map(function (link) { return { title: clean(link.textContent), url: addressOf(link) }; });
+    return found.length > 1 ? found.slice(0, MAX_VIDEOS) : [];
+  }
+
+  function nextPage() {
+    var link = all('a[rel~="next"], link[rel~="next"]')[0] || all('a[href]').filter(function (element) {
+      return [element.textContent, element.getAttribute('aria-label'), element.title]
+        .some(function (text) { return NEXT_PAGE.test(clean(text)); });
+    })[0];
+    if (!link) return null;
+    var url = link.tagName === 'A' ? addressOf(link) : resolve(link.href);
+    return url && url.split('#')[0] !== location.href.split('#')[0] ? url : null;
+  }
+
+  function players() {
+    return all('video, iframe').filter(function (element) { return isBig(element, 240, 130); });
+  }
+
+  /** The main heading, without the controls or site name that often follow it. */
+  function pageTitle() {
+    var heading = all('h1').filter(function (element) { return isBig(element, 2, 2); }).map(titleOf).filter(Boolean)[0];
+    var title = clean(document.title);
+    if (!heading) return title.slice(0, 200);
+    var same = 0;
+    while (same < heading.length && heading[same] === title[same]) same++;
+    return (same > 3 ? heading.slice(0, same) : heading).trim().slice(0, 200);
+  }
+
+  /** Everything needed to show this page natively. */
+  function page() {
+    var media = [];
+    all('video, video source').forEach(function (element) {
+      // With an empty attribute, src gives the address of the page.
+      var address = element.currentSrc || (element.getAttribute('src') && element.src);
+      var url = address && resolve(address);
+      if (url && media.indexOf(url) < 0) media.push(url);
+    });
+    return JSON.stringify({
+      url: location.href, title: pageTitle(), videos: videos(),
+      episodes: episodes(), next: nextPage(), hasPlayer: players().length > 0, media: media
+    });
+  }
+
+  /** Starts the page's own player, silently, for sites that only then ask for the stream. */
+  function play() {
+    var player = players()[0];
+    if (!player) return false;
+    all('video').forEach(function (video) { video.muted = true; });
+    var area = player;
+    for (var level = 0; area && area.tagName !== 'BODY' && level < 4; level++, area = parentElementOf(area)) {
+      var button = all('a, button, div, span', area).filter(function (element) {
+        return /(^|[-_\s])play([-_\s]|$)/i.test(classOf(element) + ' ' + (element.getAttribute('aria-label') || '')) &&
+          isBig(element, 16, 16);
+      })[0];
+      if (button) { button.click(); return true; }
+    }
+    if (player.tagName === 'VIDEO') Promise.resolve(player.play()).catch(function () {});
+    return true;
+  }
+
+  /** Scrolls on, as many sites add videos only then. In steps, as some drop those out of view. */
+  function more() {
+    window.scrollBy(0, window.innerHeight * 2);
+    return true;
+  }
+
+  return { menu: menu, click: click, search: search, page: page, openCard: openCard, play: play, more: more };
+})()

@@ -1,0 +1,96 @@
+package com.webstream.shared
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/** An entry in a website's own menu, such as a genre, with any submenu below it. */
+@Serializable
+data class MenuEntry(
+    /** Identifies the entry to [PageTools.clickScript] until the menu is read again. */
+    val index: Int,
+    val title: String,
+    /** Where it leads, or null if the page handles it in script and it has to be clicked. */
+    val url: String?,
+    val children: List<MenuEntry> = emptyList(),
+)
+
+/** A link on a page: a video with its picture, or an episode. */
+@Serializable
+data class PageLink(
+    val title: String,
+    /** Unique on its page, but only an address that can be loaded if not [scripted]. */
+    val url: String,
+    val image: String? = null,
+    /** Whether the page opens it by script, so that it needs [PageTools.openCardScript]. */
+    val scripted: Boolean = false,
+)
+
+/** What a web page offers, for showing it natively. */
+@Serializable
+data class PageContent(
+    val url: String,
+    val title: String,
+    val videos: List<PageLink> = emptyList(),
+    val episodes: List<PageLink> = emptyList(),
+    /** The following page of the same list, if there is one. */
+    val next: String? = null,
+    /** Whether the page itself plays a video, rather than only listing some. */
+    val hasPlayer: Boolean = false,
+    /** Addresses found in the page's video elements. */
+    val media: List<String> = emptyList(),
+)
+
+/**
+ * Builds the JavaScript that reads and drives the website: its videos, menus and search box. The app runs
+ * each script in its web view. [source] is the text of page_tools.js.
+ */
+class PageTools(source: String) {
+
+    private val tools = source.trim()
+
+    /** Gives a result for [parseMenu]. */
+    fun menuScript(site: Site?): String = "$tools.menu(${literal(site?.menuSelector)})"
+
+    /** Gives true if the entry was still there to click. */
+    fun clickScript(entry: MenuEntry): String = "$tools.click(${entry.index})"
+
+    /** Gives true if the page has a search box. */
+    fun searchScript(query: String, site: Site?): String =
+        "$tools.search(${literal(query)}, ${literal(site?.searchSelector)})"
+
+    /** Gives a result for [parsePage]. */
+    fun pageScript(): String = "$tools.page()"
+
+    /** Opens a scripted link. Gives true if it was still there. */
+    fun openCardScript(link: PageLink): String = "$tools.openCard(${literal(link.url)})"
+
+    /** Starts the page's own player, silently, so that it requests its stream. */
+    fun playScript(): String = "$tools.play()"
+
+    /** Makes pages that load as they are scrolled add more videos. */
+    fun moreScript(): String = "$tools.more()"
+
+    /** Goes to [url] without leaving the current page in the history. */
+    fun replaceScript(url: String): String = "location.replace(${literal(url)})"
+
+    /** Accepts the same forms as [parseMenu]. Gives null for anything unusable. */
+    fun parsePage(result: String?): PageContent? = parse(result)
+
+    /**
+     * Accepts JSON, or JSON wrapped in a string literal: Android's web view adds that wrapping
+     * and iOS's does not. Anything unusable counts as an empty menu.
+     */
+    fun parseMenu(result: String?): List<MenuEntry> = parse<List<MenuEntry>>(result).orEmpty()
+
+    private inline fun <reified T> parse(result: String?): T? = try {
+        val element = Json.parseToJsonElement(result ?: "null")
+        val text = (element as? JsonPrimitive)?.contentOrNull ?: element.toString()
+        Json.decodeFromString<T?>(text)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    private fun literal(text: String?): String = JsonPrimitive(text).toString()
+}

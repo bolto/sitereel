@@ -1,0 +1,197 @@
+#!/usr/bin/env node
+// Tests shared/assets/page_tools.js in headless Chrome. Needs only Node and Chrome:
+//   node tools/test_page_tools.js              runs the tests
+//   node tools/test_page_tools.js <url> [text] shows what is found on a live site, and searches it
+'use strict';
+const { spawn } = require('child_process');
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tools = fs.readFileSync(path.join(__dirname, '../shared/assets/page_tools.js'), 'utf8').trim();
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function withChrome(work) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'page-tools-'));
+  const chrome = spawn(process.env.CHROME || 'google-chrome',
+    ['--headless=new', '--remote-debugging-pipe', '--no-first-run', '--window-size=412,900',
+      `--user-data-dir=${profile}`, 'about:blank'],
+    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const waiting = new Map();
+  let nextId = 1, buffer = '';
+  chrome.stdio[4].setEncoding('utf8').on('data', data => {
+    buffer += data;
+    const messages = buffer.split('\0');
+    buffer = messages.pop();
+    messages.map(JSON.parse).filter(m => waiting.has(m.id)).forEach(m => waiting.get(m.id)(m));
+  });
+  const send = (method, params, sessionId) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    waiting.set(id, m => m.error ? reject(new Error(m.error.message)) : resolve(m.result));
+    chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+  });
+  try {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const run = async expression => {
+      const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true }, sessionId);
+      if (exceptionDetails) throw new Error(exceptionDetails.exception.description);
+      return result.value;
+    };
+    await work({
+      run,
+      open: async (url, wait) => { await send('Page.navigate', { url }, sessionId); await sleep(wait); },
+    });
+  } finally {
+    const closed = new Promise(resolve => chrome.on('close', resolve));
+    chrome.kill();
+    await closed;
+    fs.rmdirSync(profile, { recursive: true });
+  }
+}
+
+const outline = entries => entries.map(e => e.children.length ? [e.title, outline(e.children)] : e.title);
+
+async function tests({ run, open }) {
+  const server = require('http').createServer((request, response) => {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.end(request.url.startsWith('/page') ? '<title>x</title><body></body>' : '');
+  }).listen(0, '127.0.0.1');
+  const origin = await new Promise(r => server.on('listening', () => r(`http://127.0.0.1:${server.address().port}`)));
+  const page = async html => {
+    await open(`${origin}/page`, 300);
+    await run(`document.body.innerHTML = ${JSON.stringify(html)}`);
+  };
+  const menu = async selector => JSON.parse(await run(`${tools}.menu(${JSON.stringify(selector || null)})`));
+  const read = async () => JSON.parse(await run(`${tools}.page()`));
+  const cases = {
+    'nested link menu': async () => {
+      await page(`<header><div><a href="/"><img alt=""></a><a href="/home">Home</a></div><ul>
+        <li><a href="/movie">电影</a><ul><li><a href="/movie/1">动作片</a></li><li><a href="/movie/2">喜剧片</a></li></ul></li>
+        <li><a href="/tv">電視劇</a></li><li><a href="https://ads.example/">Ad</a></li></ul></header>
+        <div class="mobile-menu"><a href="/tv">電視劇</a></div><main><a href="/v/1">A video</a></main>`);
+      const found = await menu();
+      assert.deepStrictEqual(outline(found), ['Home', ['电影', ['动作片', '喜剧片']], '電視劇']);
+      assert.strictEqual(found[1].children[0].url, `${origin}/movie/1`);
+    },
+    'script-driven menu is clicked': async () => {
+      await page(`<div class="nav-bar"><div class="item" style="cursor:pointer" onclick="window.hit='tv'"><span>TV</span></div>
+        <div class="item" style="cursor:pointer" onclick="window.hit='film'"><span>Film</span></div></div>`);
+      const found = await menu();
+      assert.deepStrictEqual(outline(found), ['TV', 'Film']);
+      assert.strictEqual(found[1].url, null);
+      assert.strictEqual(await run(`${tools}.click(${found[1].index})`), true);
+      assert.strictEqual(await run('window.hit'), 'film');
+      assert.strictEqual(await run(`${tools}.click(99)`), false);
+    },
+    'hover menu in one clickable block': async () => {
+      await page(`<div class="nav-left"><div class="item" style="cursor:pointer"><p>电影</p><div class="list"><span onclick="window.hit='m1'">动作片</span></div></div>
+        <div class="item" style="cursor:pointer"><p>VIP</p><div class="list"><span onclick="window.hit='v1'">动作片</span><span>喜剧片</span></div></div></div>`);
+      const found = await menu();
+      assert.deepStrictEqual(outline(found), [['电影', ['动作片']], ['VIP', ['动作片', '喜剧片']]]);
+      await run(`${tools}.click(${found[1].children[0].index})`);
+      assert.strictEqual(await run('window.hit'), 'v1');
+    },
+    'menu and search inside a web component': async () => {
+      await page('<div id="host"></div>');
+      await run(`document.getElementById('host').attachShadow({mode:'open'}).innerHTML =
+        '<nav><a href="/x">Films</a></nav><input type="search" onkeydown="window.q=this.value">'; 0`);
+      assert.deepStrictEqual(outline(await menu()), ['Films']);
+      assert.strictEqual(await run(`${tools}.search("abc", null)`), true);
+      await sleep(300);
+      assert.strictEqual(await run('window.q'), 'abc');
+    },
+    'menu selector override': async () => {
+      await page('<nav><a href="/a">A</a></nav><div id="odd"><a href="/b">B</a></div>');
+      assert.deepStrictEqual(outline(await menu('#odd')), ['B']);
+    },
+    'search form is submitted': async () => {
+      await page(`<input name="email"><form action="/results" target="_blank"><input name="wd"><button>Go</button></form>`);
+      assert.strictEqual(await run(`${tools}.search("电影 a&b", null)`), true);
+      await sleep(600);
+      assert.strictEqual(await run('location.pathname + location.search'), '/results?wd=%E7%94%B5%E5%BD%B1+a%26b');
+    },
+    'search without a form uses the button, once': async () => {
+      await page(`<div class="top"><input placeholder="请输入搜索内容" onkeydown="window.n=(window.n||0)+1">
+        <i class="icon-search" style="cursor:pointer" onclick="window.n=(window.n||0)+1;window.q=this.previousElementSibling.value"></i></div>`);
+      assert.strictEqual(await run(`${tools}.search("繁體", null)`), true);
+      await sleep(300);
+      assert.strictEqual(await run('window.q + window.n'), '繁體1');
+    },
+    'search with neither presses Enter': async () => {
+      await page(`<input type="search" onkeydown="if(event.keyCode===13)window.q=this.value">`);
+      await run(`${tools}.search("abc", null)`);
+      await sleep(300);
+      assert.strictEqual(await run('window.q'), 'abc');
+    },
+    'video cards': async () => {
+      await page(`<header><a href="/logo"><img src="/l.png" width="200" height="90" alt="Logo"></a></header><ul>
+        <li><a href="/v/1" title="Play"><img src="data:," data-original="/1.jpg" width="150" height="90"></a><h4><a href="/v/1">电影一</a></h4><span>12:01</span></li>
+        <li><a href="/v/2" title="Play"><img src="/2.jpg" alt="Second" width="150" height="90"></a></li>
+        <li><video poster="/3.jpg" width="150" height="90"></video><a href="/v/3" title="Play">&nbsp;</a><p>Third</p></li>
+        <li><a href="https://ads.example/"><img src="/ad.jpg" width="150" height="90" alt="Ad"></a></li>
+        <li><a href="/tiny"><img src="/t.png" width="16" height="16" alt="Icon"></a></li></ul><a href="/list?p=2">下一页</a>`);
+      const found = await read();
+      assert.deepStrictEqual(found.videos, [['电影一', '/v/1', '/1.jpg'], ['Second', '/v/2', '/2.jpg'], ['Third', '/v/3', '/3.jpg']]
+        .map(([title, url, image]) => ({ title, url: origin + url, image: origin + image, scripted: false })));
+      assert.strictEqual(found.next, `${origin}/list?p=2`);
+      assert.strictEqual(found.hasPlayer, false);
+    },
+    'video card made of web components': async () => {
+      await page('<main><a href="/v/9" aria-label="Nested"><div id="host" style="width:150px;height:90px"></div></a></main>');
+      await run(`document.getElementById('host').attachShadow({mode:'open'}).innerHTML =
+        '<div><div><div><div><div><div><img src="/9.jpg"></div></div></div></div></div></div>'; 0`);
+      assert.deepStrictEqual((await read()).videos, [{ title: 'Nested', url: `${origin}/v/9`, image: `${origin}/9.jpg`, scripted: false }]);
+    },
+    'video cards without links are clicked': async () => {
+      await page(['电影一', '电影二'].map((name, i) => `<div style="cursor:pointer" onclick="window.hit='${i}'">
+        <img src="${i ? 'data:,' : '/0.jpg'}" width="150" height="90" alt="png"><p>${name}</p></div>`).join('') + '<a href="/vip">VIP</a>');
+      const found = (await read()).videos;
+      assert.deepStrictEqual(found.map(v => [v.title, v.scripted, v.image]), [['电影一', true, `${origin}/0.jpg`], ['电影二', true, null]]);
+      assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify(found[1].url)})`), true);
+      assert.strictEqual(await run('window.hit'), '1');
+    },
+    'player that has no address yet': async () => {
+      await page('<video width="320" height="180"></video><video src="" width="320" height="180"></video>');
+      const found = await read();
+      assert.deepStrictEqual([found.hasPlayer, found.media], [true, []]);
+    },
+    'video page with episodes': async () => {
+      await page(`<h1>Show</h1><div><video width="320" height="180" src="/get?id=1"></video><button class="big-play" onclick="window.hit=1">Play it</button></div>
+        <div><a href="/e/1">第1集</a><a href="/e/2">第2集</a></div><div class="pagination"><a href="/p/2">2</a><a href="/p/3">3</a></div>`);
+      const found = await read();
+      assert.deepStrictEqual([found.title, found.hasPlayer, found.media], ['Show', true, [`${origin}/get?id=1`]]);
+      assert.deepStrictEqual(found.episodes.map(e => e.title), ['第1集', '第2集']);
+      assert.strictEqual(await run(`${tools}.play()`), true);
+      assert.strictEqual(await run('window.hit'), 1);
+    },
+    'page without menu or search': async () => {
+      await page('<main><input type="password" name="q"><p>Hi</p></main>');
+      assert.deepStrictEqual(await menu(), []);
+      assert.strictEqual(await run(`${tools}.search("abc", null)`), false);
+    },
+  };
+  let failures = 0;
+  for (const [name, test] of Object.entries(cases)) {
+    try { await test(); console.log(`ok    ${name}`); }
+    catch (error) { failures++; console.log(`FAIL  ${name}\n${error.message}`); }
+  }
+  server.close();
+  process.exitCode = failures ? 1 : 0;
+}
+
+async function inspect({ run, open }, url, text) {
+  await open(url, 8000);
+  console.log(JSON.stringify(outline(JSON.parse(await run(`${tools}.menu(null)`))), null, 1));
+  const page = JSON.parse(await run(`${tools}.page()`));
+  console.log(JSON.stringify({ ...page, videos: page.videos.slice(0, 5), found: page.videos.length }, null, 1));
+  if (!text) return;
+  console.log('search box found:', await run(`${tools}.search(${JSON.stringify(text)}, null)`));
+  await sleep(4000);
+  console.log('now at:', decodeURI(await run('location.href')));
+}
+
+const [url, text] = process.argv.slice(2);
+withChrome(browser => url ? inspect(browser, url, text) : tests(browser))
+  .catch(error => { console.error(error); process.exitCode = 1; });
