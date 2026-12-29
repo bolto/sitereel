@@ -30,4 +30,5 @@
     <string name="episodes">选集</string>
     <string name="back">返回</string>
     <string name="no_stream">未找到可播放的视频，请尝试显示网页。</string>
+    <string name="other_site_stopped">此网站试图打开 %1$s。如需前往，请使用“%2$s”。</string>
 </resources>

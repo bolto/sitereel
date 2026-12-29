@@ -30,4 +30,5 @@
     <string name="episodes">Episodes</string>
     <string name="back">Back</string>
     <string name="no_stream">No playable video was found. Try the web page.</string>
+    <string name="other_site_stopped">This website tried to open %1$s. Use “%2$s” to go there.</string>
 </resources>

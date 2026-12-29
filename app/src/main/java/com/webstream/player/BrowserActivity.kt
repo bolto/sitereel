@@ -8,9 +8,12 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -41,8 +44,10 @@ import androidx.webkit.WebViewFeature
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import com.webstream.shared.BlockedHosts
 import com.webstream.shared.DetectedStream
 import com.webstream.shared.MenuEntry
+import com.webstream.shared.NavigationGuard
 import com.webstream.shared.PageContent
 import com.webstream.shared.PageLink
 import com.webstream.shared.PageTools
@@ -52,6 +57,7 @@ import com.webstream.shared.StreamDetector
 import com.webstream.shared.StreamType
 import com.webstream.shared.UnsupportedSites
 import com.webstream.shared.WebAddress
+import java.io.ByteArrayInputStream
 
 /**
  * Shows a website's videos, menus and search natively, and plays its streams in [PlayerActivity].
@@ -105,6 +111,17 @@ class BrowserActivity : AppCompatActivity() {
     private val streams = LinkedHashMap<String, DetectedStream>()
 
     private lateinit var registry: SiteRegistry
+    private lateinit var guard: NavigationGuard
+
+    /** Windows opened by the page whose address is not known yet. */
+    private val newWindows = mutableListOf<WebView>()
+
+    /** Whether the user has been told that the page wanted to leave the site after their latest tap. */
+    private var toldOfOtherSite = false
+
+    private val blockedHosts by lazy {
+        BlockedHosts(assets.open("blocked_hosts.txt").bufferedReader().use { it.readText() })
+    }
 
     private val pageTools by lazy {
         PageTools(assets.open("page_tools.js").bufferedReader().use { it.readText() })
@@ -119,6 +136,7 @@ class BrowserActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_browser)
         registry = SiteStorage(this).load()
+        guard = NavigationGuard(registry)
         web = findViewById(R.id.web)
         address = findViewById(R.id.address)
         progress = findViewById(R.id.progress)
@@ -160,12 +178,14 @@ class BrowserActivity : AppCompatActivity() {
                     opened = null
                     playWhenFound = false
                     appending = false
+                    guard.onAppLoad()
                     web.goBack()
                 }
                 else -> finish()
             }
         }
 
+        intent.getStringExtra(URL)?.let(guard::onOpened)
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
             intent.getStringExtra(URL)?.let(::open)
         }
@@ -193,13 +213,14 @@ class BrowserActivity : AppCompatActivity() {
             menu.add(if (showingWebPage) R.string.show_videos else R.string.show_web_page)
                 .setOnMenuItemClickListener { showWebPage(!showingWebPage); true }
             menu.add(R.string.site_menu).setOnMenuItemClickListener { openSiteMenu(); true }
-            menu.add(R.string.reload).setOnMenuItemClickListener { web.reload(); true }
+            menu.add(R.string.reload).setOnMenuItemClickListener { guard.onAppLoad(); web.reload(); true }
             show()
         }
     }
 
     private fun showWebPage(show: Boolean) {
         content.isVisible = !show
+        guard.covered = !show
         address.isVisible = show
         // Screen readers would otherwise read the covered page along with the native one.
         web.importantForAccessibility =
@@ -222,9 +243,12 @@ class BrowserActivity : AppCompatActivity() {
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            // Scripts may not open pop-up windows on their own.
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
+            // Otherwise a pop-up window would replace the page. BrowserChrome decides about each. Scripts may
+            // ask for them, as an entry tapped in the native screens is clicked by script.
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            // Refuses without asking, as WebChromeClient does for the camera and microphone.
+            setGeolocationEnabled(false)
             // Lets pages start their player by themselves, which reveals the stream.
             mediaPlaybackRequiresUserGesture = false
         }
@@ -232,6 +256,8 @@ class BrowserActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = BrowserClient()
         web.webChromeClient = BrowserChrome()
+        // Nothing is downloaded.
+        web.setDownloadListener { _, _, _, _, _ -> stayOnPage() }
     }
 
     private fun openTypedAddress() {
@@ -250,7 +276,28 @@ class BrowserActivity : AppCompatActivity() {
         clearPage()
         // Stops reading the old page at once. An address within the same page is not requested.
         requested = pageUrl?.substringBefore('#') != url.substringBefore('#')
+        guard.onOpened(url)
         web.loadUrl(url)
+    }
+
+    /** Runs a script that opens something the user tapped, which the page may do in any way it likes. */
+    private fun runTap(script: String, onResult: (String?) -> Unit = {}) {
+        guard.onScriptedTap()
+        toldOfOtherSite = false
+        web.evaluateJavascript(script, onResult)
+    }
+
+    /** The page being requested will not come, so the current one stays and is read again. */
+    private fun stayOnPage() = handler.post { // After what shouldInterceptRequest has posted for that page.
+        if (!requested) return@post
+        requested = false
+        opened = null
+        playWhenFound = false
+        appending = false
+        guard.page = pageUrl
+        currentSite = pageUrl?.let(registry::findByUrl)
+        if (pageUrl != null) startReading() else readsLeft = 0
+        updateContent()
     }
 
     private fun openVideo(link: PageLink) {
@@ -261,8 +308,8 @@ class BrowserActivity : AppCompatActivity() {
 
     /** The page changes by itself after this, with or without loading another one. */
     private fun openScripted(link: PageLink) {
-        web.evaluateJavascript(pageTools.openCardScript(link)) { found ->
-            if (found != "true") return@evaluateJavascript toast(getString(R.string.no_stream))
+        runTap(pageTools.openCardScript(link)) { found ->
+            if (found != "true") return@runTap toast(getString(R.string.no_stream))
             opened = link
             playWhenFound = true
             appending = false
@@ -318,7 +365,7 @@ class BrowserActivity : AppCompatActivity() {
         if (read.videos.any { it.image == null }) web.evaluateJavascript(pageTools.moreScript(), null)
         if (read.hasPlayer) {
             val headers = mapOf("Referer" to read.url, "User-Agent" to web.settings.userAgentString)
-            read.media.filter { it !in streams }
+            read.media.filter { it !in streams && !blockedHosts.blocks(it, currentSite, guard) }
                 .mapNotNull { StreamDetector.fromPlayer(it, headers, currentSite) }
                 .forEach { streams[it.url] = it }
         }
@@ -405,7 +452,7 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun follow(entry: MenuEntry) {
         val url = entry.url
-        if (url != null) open(url) else web.evaluateJavascript(pageTools.clickScript(entry), null)
+        if (url != null) open(url) else runTap(pageTools.clickScript(entry))
     }
 
     private fun showSearchDialog() {
@@ -432,7 +479,7 @@ class BrowserActivity : AppCompatActivity() {
         val site = currentSite
         val url = site?.searchUrlFor(query)
         if (url != null) return open(url)
-        web.evaluateJavascript(pageTools.searchScript(query, site)) { found ->
+        runTap(pageTools.searchScript(query, site)) { found ->
             if (found != "true") toast(getString(R.string.no_search))
         }
     }
@@ -492,8 +539,54 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        closeNewWindows()
         web.destroy()
         super.onDestroy()
+    }
+
+    // ---- Pop-up windows ----
+
+    /** Finds out where a new window leads, which is only known once it starts to load. */
+    private fun newWindow(): WebView = WebView(this).also { window ->
+        window.settings.blockNetworkLoads = true
+        window.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url.toString()
+                handler.post {
+                    // Gone if the page has changed since.
+                    if (newWindows.remove(window)) {
+                        window.destroy()
+                        openWindow(url)
+                    }
+                }
+                return true
+            }
+
+            /** It shares the page's process. Left to the page, as otherwise the whole app would be closed. */
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = true
+        }
+        newWindows += window
+    }
+
+    /** Opens the window's address in place of the page, if the user asked for it. */
+    private fun openWindow(url: String) {
+        val answer = Handler(Looper.getMainLooper()) { message ->
+            if (!isDestroyed && guard.allowsWindow(url, message.data.getString("url"))) {
+                if (UnsupportedSites.matches(url)) {
+                    showUnsupported(url)
+                } else {
+                    guard.onAppLoad()
+                    web.loadUrl(url)
+                }
+            }
+            true
+        }
+        web.requestFocusNodeHref(answer.obtainMessage()) // Gives the link that was touched last.
+    }
+
+    private fun closeNewWindows() {
+        newWindows.forEach(WebView::destroy)
+        newWindows.clear()
     }
 
     private inner class BrowserClient : WebViewClient() {
@@ -502,29 +595,46 @@ class BrowserActivity : AppCompatActivity() {
             val scheme = request.url.scheme?.lowercase()
             // Drop intent:, market: and similar links, which ads use to launch other apps.
             if (scheme != "http" && scheme != "https") return true
-            if (request.isForMainFrame && UnsupportedSites.matches(request.url.toString())) {
-                showUnsupported(request.url.toString())
-                return true
+            if (!request.isForMainFrame) return false
+            val url = request.url.toString()
+            val allowed = guard.allows(url, request.isRedirect, request.hasGesture())
+            if (allowed && !UnsupportedSites.matches(url)) return false
+            if (allowed) {
+                showUnsupported(url)
+            } else if (!showingWebPage && guard.isAfterScriptedTap && !toldOfOtherSite) {
+                toldOfOtherSite = true
+                toast(getString(R.string.other_site_stopped, WebAddress.displayHostOf(url), getString(R.string.show_web_page)))
             }
-            return false
+            // Any other refused load has not replaced the one before it.
+            if (request.isRedirect) stayOnPage()
+            return true
         }
 
-        /** Called on a background thread for every request. Only observes; never alters it. */
+        /** Called on a background thread for every request, except those that follow from a redirect. */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
             if (request.isForMainFrame) {
+                // Android does not ask shouldOverrideUrlLoading about forms. "No content" keeps the page.
+                if (request.method == "POST" && !guard.allowsForm(url)) return emptyResponse(204, "No Content")
+                guard.page = url
                 currentSite = registry.findByUrl(url)
                 // Forget the old page here, as onPageStarted can come after the new one's first streams.
                 runOnUiThread { requested = true; clearPage() }
                 // Never a stream itself, though it may look like one: Wikimedia's pages end in ".webm".
                 return null
             }
+            if (blockedHosts.blocks(url, currentSite, guard)) return emptyResponse(200, "OK")
             StreamDetector.detect(url, request.requestHeaders, currentSite)
                 ?.let { runOnUiThread { addStream(it) } }
             return null
         }
 
+        private fun emptyResponse(status: Int, reason: String) =
+            WebResourceResponse("text/plain", "utf-8", status, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            guard.page = url
+            closeNewWindows()
             currentSite = registry.findByUrl(url) // Covers redirects.
             if (!requested) clearPage()
             requested = false
@@ -562,6 +672,33 @@ class BrowserActivity : AppCompatActivity() {
 
     private inner class BrowserChrome : WebChromeClient() {
 
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, result: Message): Boolean {
+            if (!guard.mayOpenWindow(isUserGesture) || newWindows.size >= MAX_NEW_WINDOWS) return false
+            (result.obj as WebView.WebViewTransport).webView = newWindow()
+            result.sendToTarget()
+            return true
+        }
+
+        // Dialogs are shown with the web page only. Elsewhere they are answered at once, as scripts wait for them.
+
+        override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) = dismiss(result)
+
+        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) = dismiss(result)
+
+        override fun onJsPrompt(view: WebView, url: String, message: String, default: String?, result: JsPromptResult) =
+            dismiss(result)
+
+        /** Cancelling this one would keep the user on the page. */
+        override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult): Boolean {
+            if (!showingWebPage) result.confirm()
+            return !showingWebPage
+        }
+
+        private fun dismiss(result: JsResult): Boolean {
+            if (!showingWebPage) result.cancel()
+            return !showingWebPage
+        }
+
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             progress.progress = newProgress
             progress.visibility = if (newProgress < 100) View.VISIBLE else View.INVISIBLE
@@ -592,6 +729,7 @@ class BrowserActivity : AppCompatActivity() {
     companion object {
         private const val URL = "url"
         private const val SHOWING_WEB_PAGE = "showing_web_page"
+        private const val MAX_NEW_WINDOWS = 4
         private const val READS = 30
         private const val READ_INTERVAL_MS = 1000L
 
