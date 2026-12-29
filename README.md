@@ -10,8 +10,9 @@ page* in the options menu uncovers it, for signing in or for pages that cannot b
 
 | Part | Contents |
 | --- | --- |
-| `shared/` | Kotlin Multiplatform, no Android code: site definitions, stream detection, page, menu and search support, address and language handling. Reused by the iOS app. |
+| `shared/` | Kotlin Multiplatform, no Android code: site definitions, stream detection, page, menu and search support, address and language handling, and the rules that keep adverts out. Reused by the iOS app. |
 | `shared/assets/sites.json` | The built-in website list |
+| `shared/assets/blocked_hosts.txt` | Advertising and tracking hosts that pages may not load from |
 | `shared/assets/page_tools.js` | Script run inside pages to find their videos, episodes, menus and search box |
 | `app/` | The Android screens: site list, native browsing over the web view, Media3 player |
 | `../ios/` | Place for the iOS app |
@@ -33,6 +34,19 @@ language tag), `url` and `hosts`. The optional fields are for sites where automa
 
 To see what is detected on a live site: `node tools/test_page_tools.js https://example.com "search text"`
 
+## Adverts and pop-ups
+
+- **Leaving the site:** a page may only move within its own site. Another site opens when you ask for it: an
+  address chosen in the app, any server redirect that follows from it (such as a site that has moved), or a
+  tap in *Show web page*. The rule is `NavigationGuard`.
+- **New windows** never replace the page unless you tapped something: a link of the same site, or in *Show web
+  page* also a link to another one. Windows that scripts open to other sites are dropped.
+- **Dialogs** from scripts only appear in *Show web page*. Location, camera and downloads are always refused.
+- **Requests** to the hosts in `blocked_hosts.txt` get an empty answer. The site's own hosts and streams named
+  by `streamRules` are never blocked. Leave out hosts that sites need in order to play video.
+
+Sites that refuse to work without their adverts are left as they are.
+
 ## Languages
 
 English, Simplified Chinese and Traditional Chinese. To add another, translate
@@ -44,6 +58,10 @@ English, Simplified Chinese and Traditional Chinese. To add another, translate
   show extra cards or none; *Show web page* still works there.
 - A player embedded from another domain cannot be started by script. If it does not start by itself, use
   *Show web page* and press play there; the app then offers the stream.
+- A site that sends visitors to a new domain by script, not by server redirect, stays on the old page. Tap the
+  link in *Show web page*, or enter the new address.
+- In *Show web page*, a script can still use your tap on the page to go to another site, as sign-in buttons do.
+- Sign-in that needs a pop-up window does not work.
 - Major services (Netflix, YouTube, Disney+, ...) are blocked; the list is `UnsupportedSites`.
 - DRM-protected video is not supported.
 - Streams that load through a service worker are not detected; the page's own player still works.
