@@ -24,7 +24,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.webstream.shared.BlockedHosts
 import com.webstream.shared.DetectedStream
+import com.webstream.shared.NavigationGuard
 import com.webstream.shared.Site
 import com.webstream.shared.SiteRegistry
 import com.webstream.shared.StreamDetector
@@ -50,10 +52,15 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
         fun onStreamFound(stream: DetectedStream)
         fun onProgress(percent: Int)
         fun onFailed(reason: String)
+        /** The page that was requested will not come, so the one before it stays. */
+        fun onStayed()
         fun onUnsupported(url: String)
         fun onCrashed()
     }
 
+    private val guard = NavigationGuard(registry)
+    private val blockedHosts =
+        BlockedHosts(activity.assets.open("blocked_hosts.txt").bufferedReader().use { it.readText() })
     private val main = Handler(Looper.getMainLooper())
 
     // Pages only fill in, and load their pictures, while they are drawn. This gives them somewhere to draw.
@@ -94,8 +101,11 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            javaScriptCanOpenWindowsAutomatically = false
+            // Without windows of its own, a page that opens one goes there itself, if the guard lets it.
+            // Some sites open their videos that way.
+            javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
+            setGeolocationEnabled(false)
             // Lets pages ask for their stream by themselves, which reveals its address.
             mediaPlaybackRequiresUserGesture = false
         }
@@ -106,11 +116,28 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
         web.webChromeClient = Chrome()
     }
 
-    fun load(url: String) = web.loadUrl(url)
+    fun load(url: String) {
+        guard.onOpened(url)
+        web.loadUrl(url)
+    }
 
-    fun reload() = web.reload()
+    fun reload() {
+        guard.onAppLoad()
+        web.reload()
+    }
 
-    fun goBack() = web.goBack()
+    fun goBack() {
+        guard.onAppLoad()
+        web.goBack()
+    }
+
+    /** Runs a script that opens something the user chose, which the page may do in any way it likes. */
+    fun runTap(script: String, onResult: ((String?) -> Unit)? = null) {
+        guard.onScriptedTap()
+        run(script, onResult)
+    }
+
+    fun isBlocked(url: String): Boolean = blockedHosts.blocks(url, site, guard)
 
     fun run(script: String, onResult: ((String?) -> Unit)? = null) = web.evaluateJavascript(script, onResult)
 
@@ -125,7 +152,11 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
         web.saveState(state)
     }
 
-    fun restore(state: Bundle): Boolean = web.restoreState(state) != null
+    /** [opened] is the address that the user chose at first. */
+    fun restore(state: Bundle, opened: String): Boolean {
+        guard.onOpened(opened)
+        return web.restoreState(state) != null
+    }
 
     fun close() {
         surface.dismiss()
@@ -141,32 +172,45 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
             // Drop intent:, market: and similar links, which adverts use to launch other apps.
             if (!WebAddress.isWeb(url)) return true
             if (!request.isForMainFrame) return false
-            if (UnsupportedSites.matches(url)) {
-                listener.onUnsupported(url)
-                return true
-            }
-            // Scripts may not take the parser to another site. A site's own redirects may.
-            val here = view.url
-            return !request.isRedirect && here != null && !isSameSite(url, here)
+            val allowed = guard.allows(url, request.isRedirect)
+            if (allowed && !UnsupportedSites.matches(url)) return false
+            if (allowed) listener.onUnsupported(url)
+            // Any other refused load has not replaced the one before it.
+            if (request.isRedirect) stay(view.url)
+            return true
         }
 
-        /** Called on a background thread for every request. */
+        private fun stay(url: String?) {
+            main.post { // After what shouldInterceptRequest has posted for the page that will not come.
+                guard.page = url
+                site = url?.let(registry::findByUrl)
+                listener.onStayed()
+            }
+        }
+
+        /** Called on a background thread for every request, except those that follow from a redirect. */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
             if (request.isForMainFrame) {
+                guard.page = url
                 site = registry.findByUrl(url)
                 // Told here, as onPageStarted can come after the new page's first streams.
                 main.post(listener::onPageRequested)
                 // Never a stream itself, though it may look like one: Wikimedia's pages end in ".webm".
                 return null
             }
+            if (isBlocked(url)) return emptyResponse(200, "OK")
             val stream = StreamDetector.detect(url, request.requestHeaders, site) ?: return null
             main.post { listener.onStreamFound(stream) }
             // Only the address is wanted. The app's own player is the one to load the video.
-            return WebResourceResponse("text/plain", "utf-8", 403, "Not played here", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            return emptyResponse(403, "Not played here")
         }
 
+        private fun emptyResponse(status: Int, reason: String) =
+            WebResourceResponse("text/plain", "utf-8", status, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            guard.page = url
             site = registry.findByUrl(url) // Covers redirects.
             listener.onPageStarted(url)
         }
@@ -212,12 +256,6 @@ class PageParser(activity: Activity, private val registry: SiteRegistry, private
             result.confirm()
             return true
         }
-    }
-
-    private fun isSameSite(one: String, other: String): Boolean {
-        val a = WebAddress.hostOf(one)?.removePrefix("www.") ?: return false
-        val b = WebAddress.hostOf(other)?.removePrefix("www.") ?: return false
-        return WebAddress.isSameOrSubdomain(a, b) || WebAddress.isSameOrSubdomain(b, a)
     }
 
     private companion object {

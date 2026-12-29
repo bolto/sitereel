@@ -3,6 +3,16 @@ package com.webstream.shared
 /** Web address handling that behaves the same on every platform, including for Chinese domains. */
 object WebAddress {
 
+    /** Second-level names under which countries register domains, as in example.co.uk. */
+    private val sharedNames = setOf("ac", "co", "com", "edu", "gob", "gov", "go", "ne", "net", "nom", "or", "org")
+
+    /** Services whose customers each get a subdomain, so that those are separate websites. */
+    private val sharedDomains = setOf(
+        "appspot.com", "azurewebsites.net", "blogspot.com", "cloudfront.net", "firebaseapp.com", "fly.dev",
+        "github.io", "gitlab.io", "herokuapp.com", "netlify.app", "onrender.com", "pages.dev", "vercel.app",
+        "web.app", "workers.dev",
+    )
+
     fun isWeb(url: String): Boolean =
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
@@ -35,6 +45,18 @@ object WebAddress {
 
     fun isSameOrSubdomain(host: String, domain: String): Boolean =
         host == domain || host.endsWith(".$domain")
+
+    /**
+     * The registrable domain of a host, such as example.co.uk for www.example.co.uk. Goes by general rules
+     * rather than the full public suffix list, which is large and changes often.
+     */
+    fun domainOf(host: String): String {
+        val labels = host.split('.')
+        if (labels.size < 3 || labels.last().all { it in '0'..'9' }) return host // Includes IP addresses.
+        val lastTwo = labels.takeLast(2).joinToString(".")
+        val shared = lastTwo in sharedDomains || (labels.last().length == 2 && labels[labels.size - 2] in sharedNames)
+        return if (shared) labels.takeLast(3).joinToString(".") else lastTwo
+    }
 
     /** Converts an international domain such as 例子.中国 to its "xn--" form. */
     fun toAscii(host: String): String = host.lowercase().split('.').joinToString(".") { label ->

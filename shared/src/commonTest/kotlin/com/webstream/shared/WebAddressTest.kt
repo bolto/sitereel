@@ -25,6 +25,23 @@ class WebAddressTest {
     }
 
     @Test
+    fun findsRegistrableDomain() {
+        mapOf(
+            "example.com" to "example.com",
+            "a.b.example.com" to "example.com",
+            "www.example.co.uk" to "example.co.uk",
+            "example.co.uk" to "example.co.uk",
+            "www.example.com.cn" to "example.com.cn",
+            "www.example.tv" to "example.tv",
+            "someone.github.io" to "someone.github.io",
+            "a.someone.github.io" to "someone.github.io",
+            "127.0.0.1" to "127.0.0.1",
+            "[::1]" to "[::1]",
+            "localhost" to "localhost",
+        ).forEach { (host, domain) -> assertEquals(domain, WebAddress.domainOf(host), host) }
+    }
+
+    @Test
     fun convertsInternationalDomains() {
         assertEquals("xn--fsqu00a.xn--fiqs8s", WebAddress.hostOf("https://例子.中国/"))
         assertEquals("xn--fsqu00a.xn--fiqz9s", WebAddress.hostOf("https://例子.中國/"))

@@ -97,10 +97,17 @@ class TestSite : AutoCloseable {
                 html("Search", cards("Found $query", 1..3))
             }
             "noisy" -> html("Noisy", """
-                <div id="late"></div><script>
+                <div id="late"></div>
+                <script src="https://doubleclick.net/not-there.js" onload="document.getElementById('advert').hidden = false"></script>
+                <div id="advert" hidden>${cards("Advert answered", 1..1)}</div>
+                <script>
+                  // An advert leaving for another site, by window and by address. Localhost is another site here.
+                  window.open('${url.replace("127.0.0.1", "localhost")}advert');
+                  location.href = '${url.replace("127.0.0.1", "localhost")}advert';
                   alert('$DIALOG_TEXT 1'); confirm('$DIALOG_TEXT 2'); prompt('$DIALOG_TEXT 3');
                   document.getElementById('late').innerHTML = `${cards("Quiet", 1..3)}`;
                 </script>""")
+            "broken" -> html("Broken", cards("Backup", 1..1) + cards("Gone", 1..1))
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
             "picture" -> Response(200, "image/png", picture(parts[1]))
@@ -130,6 +137,7 @@ class TestSite : AutoCloseable {
             </ul></li>
           <li><a href="/clips">Clips</a></li>
           <li><a href="/noisy">Noisy</a></li>
+          <li><a href="/broken">Broken</a></li>
         </ul></nav></header>
         <form role="search" action="/search"><input type="search" name="q"><button>Go</button></form>
         <main>$main</main></body></html>
@@ -145,7 +153,7 @@ class TestSite : AutoCloseable {
     private fun scriptedCards() = (1..3).joinToString("") {
         """
         <div class="card">
-          <img class="clickable" src="/picture/$it.png" onclick="location.href = '/watch/Clip-$it'"><h3>Clip $it</h3>
+          <img class="clickable" src="/picture/$it.png" onclick="${if (it == 3) "window.open('/watch/Clip-3')" else "location.href = '/watch/Clip-$it'"}"><h3>Clip $it</h3>
         </div>
         """
     }
@@ -162,7 +170,8 @@ class TestSite : AutoCloseable {
         <script>
           function start() {
             var video = document.querySelector('video');
-            video.src = '${mediaPath(video, episode)}';
+            ${if (video.startsWith("Backup")) "fetch('/missing/1.mp4');" else ""}
+            video.src = '${if (video.startsWith("Gone")) "/missing/2.mp4" else mediaPath(video, episode)}';
             video.play().catch(function () {});
           }
           ${if (episode % 2 == 0) "start();" else ""}

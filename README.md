@@ -19,8 +19,9 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
 
 | Part | Contents |
 | --- | --- |
-| `shared/` | Kotlin Multiplatform, no Android code: site definitions, stream detection, page, menu and search support, address and language handling. Reused by the iOS app. |
+| `shared/` | Kotlin Multiplatform, no Android code: site definitions, stream detection, page, menu and search support, address and language handling, and the rules that keep adverts out. Reused by the iOS app. |
 | `shared/assets/sites.json` | The built-in website list |
+| `shared/assets/blocked_hosts.txt` | Advertising and tracking hosts that pages may not load from |
 | `shared/assets/page_tools.js` | Script run inside pages to find their videos, episodes, menus and search box |
 | `app/` | The Android screens: site list, native browsing, the off-screen page parser, Media3 player |
 | `../ios/` | Place for the iOS app |
@@ -42,6 +43,16 @@ language tag), `url` and `hosts`. The optional fields are for sites where automa
 
 To see what is detected on a live site: `node tools/test_page_tools.js https://example.com "search text"`
 
+## Adverts and pop-ups
+
+Pages are never shown, so neither are their adverts, windows and dialogs. While a page is being read:
+
+- **Leaving the site:** it may only move within its own site. Another site is only opened for an address
+  chosen in the app, or a server redirect that follows from one, such as a site that has moved. The rule is
+  `NavigationGuard`.
+- **Requests** to the hosts in `blocked_hosts.txt` get an empty answer. The site's own hosts and streams named
+  by `streamRules` are never blocked. Leave out hosts that sites need in order to play video.
+
 ## Languages
 
 English, Simplified Chinese and Traditional Chinese. To add another, translate
@@ -53,6 +64,8 @@ English, Simplified Chinese and Traditional Chinese. To add another, translate
   show extra cards or none.
 - A player embedded from another domain cannot be started by script, so its stream is found only if it
   starts by itself.
+- A site that sends visitors to a new domain by script, not by server redirect, stays on the old page. Add
+  the new address instead.
 - Major services (Netflix, YouTube, Disney+, ...) are blocked; the list is `UnsupportedSites`.
 - DRM-protected video is not supported; the player only says so.
 - Streams that load through a service worker are not detected.

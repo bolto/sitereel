@@ -58,10 +58,13 @@ class BrowsingTest : AppTest() {
     }
 
     @Test
-    fun neverShowsDialogsOfThePage() {
+    fun keepsAdvertsAndDialogsOut() {
         tap(category("Noisy"))
         // The page only adds its cards once its dialogs have been answered.
         await(card("Quiet 1"))
         assertFalse(device.hasObject(By.textContains(TestSite.DIALOG_TEXT)))
+        // The advert host is answered by the app itself: it has no such script.
+        await(card("Advert answered 1"))
+        assertFalse(site.requests.any { it.path == "/advert" })
     }
 }

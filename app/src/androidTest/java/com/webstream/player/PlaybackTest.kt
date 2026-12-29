@@ -1,6 +1,7 @@
 package com.webstream.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.net.HttpURLConnection
@@ -42,5 +43,36 @@ class PlaybackTest : AppTest() {
         tap(category("Clips"))
         tap(card("Clip 2"))
         assertPlays("Clip-2", 1)
+    }
+
+    @Test
+    fun triesTheNextStreamWhenOneFails() {
+        tap(category("Broken"))
+        tap(card("Backup 1"))
+        assertPlays("Backup-1", 1)
+        assertTrue(site.requests.any { it.isFromApp && it.path == "/missing/1.mp4" })
+    }
+
+    @Test
+    fun explainsWhenNothingPlaysAndRetries() {
+        tap(category("Broken"))
+        tap(card("Gone 1"))
+        await(view("failure_text"))
+        await(view("title").text("Gone-1 part 1"))
+        val before = site.requests.count { it.isFromApp && it.path == "/missing/2.mp4" }
+        tap(view("failure_retry"))
+        await("the stream to be asked for again") {
+            true.takeIf { site.requests.count { it.isFromApp && it.path == "/missing/2.mp4" } > before }
+        }
+        await(view("failure_text"))
+        tap(view("failure_back"))
+        awaitGone(view("player"))
+    }
+
+    @Test
+    fun cardOpenedInNewWindowPlays() {
+        tap(category("Clips"))
+        tap(card("Clip 3"))
+        assertPlays("Clip-3", 1)
     }
 }

@@ -118,7 +118,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             parser.goBack()
         }
 
-        if (savedInstanceState == null || !parser.restore(savedInstanceState)) {
+        if (savedInstanceState == null || !parser.restore(savedInstanceState, intent.getStringExtra(URL).orEmpty())) {
             intent.getStringExtra(URL)?.let(::open)
         }
     }
@@ -186,8 +186,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     /** The page changes by itself after this, with or without loading another one. */
     private fun openScripted(link: PageLink) {
-        parser.run(pageTools.openCardScript(link)) { found ->
-            if (found != "true") return@run toast(getString(R.string.no_stream))
+        parser.runTap(pageTools.openCardScript(link)) { found ->
+            if (found != "true") return@runTap toast(getString(R.string.no_stream))
             opened = link
             playWhenFound = true
             appending = false
@@ -246,7 +246,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         if (read.videos.any { it.image == null }) parser.run(pageTools.moreScript())
         if (read.hasPlayer) {
             val headers = mapOf("Referer" to read.url, "User-Agent" to parser.userAgent)
-            read.media.filter { it !in streams }
+            read.media.filter { it !in streams && !parser.isBlocked(it) }
                 .mapNotNull { StreamDetector.fromPlayer(it, headers, parser.site) }
                 .forEach { streams[it.url] = it }
         }
@@ -334,7 +334,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     private fun follow(entry: MenuEntry) {
         val url = entry.url
-        if (url != null) open(url) else parser.run(pageTools.clickScript(entry))
+        if (url != null) open(url) else parser.runTap(pageTools.clickScript(entry))
     }
 
     private fun showSearchDialog() {
@@ -361,7 +361,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val site = parser.site
         val url = site?.searchUrlFor(query)
         if (url != null) return open(url)
-        parser.run(pageTools.searchScript(query, site)) { found ->
+        parser.runTap(pageTools.searchScript(query, site)) { found ->
             if (found != "true") toast(getString(R.string.no_search))
         }
     }
@@ -446,6 +446,16 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     override fun onFailed(reason: String) {
         error = reason
+        updateContent()
+    }
+
+    override fun onStayed() {
+        if (!requested) return
+        requested = false
+        opened = null
+        playWhenFound = false
+        appending = false
+        if (pageUrl != null) startReading() else readsLeft = 0
         updateContent()
     }
 
