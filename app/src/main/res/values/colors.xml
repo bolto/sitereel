@@ -50,4 +50,7 @@
     <color name="dark_surface_container">#1C2026</color>
     <color name="dark_surface_container_high">#272B31</color>
     <color name="dark_surface_container_highest">#32363C</color>
+
+    <!-- The title of a video that has played. -->
+    <color name="watched_title">#6A7079</color>
 </resources>

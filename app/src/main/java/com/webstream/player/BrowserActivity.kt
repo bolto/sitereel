@@ -40,6 +40,7 @@ import com.webstream.shared.SiteMenu
 import com.webstream.shared.StreamDetector
 import com.webstream.shared.StreamQueue
 import com.webstream.shared.UnsupportedSites
+import com.webstream.shared.WatchHistory
 import com.webstream.shared.WebAddress
 
 /**
@@ -73,6 +74,12 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** The card or episode that led to the current page. */
     private var opened: PageLink? = null
     private var playWhenFound = false
+
+    /** The video whose page, or whose episode's page, is open, and the same for the pages before. */
+    private var video: PageLink? = null
+    private val videoOfPage = HashMap<String, PageLink>()
+    private lateinit var watchLog: WatchLog
+    private var watched = WatchHistory()
     private var askedPageToPlay = false
 
     /** Whether the page being loaded continues the list of the one before. */
@@ -151,6 +158,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         start = intent.getStringExtra(URL).orEmpty()
         pageLog = PageLog(this)
         menus = MenuStorage(this)
+        watchLog = WatchLog(this)
         title = findViewById(R.id.title)
         address = findViewById(R.id.address)
         categories = findViewById(R.id.categories)
@@ -181,6 +189,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             if (resolving) return@addCallback stopResolving()
             if (!parser.canGoBack) return@addCallback finish()
             opened = null
+            video = null
             chosen = emptyList()
             entered = null
             clicked = null
@@ -234,6 +243,9 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             menu.add(R.string.site_menu).setOnMenuItemClickListener { openSiteMenu(); true }
             menu.add(R.string.copy_address).setOnMenuItemClickListener { copyAddress(); true }
             menu.add(R.string.page_addresses).setOnMenuItemClickListener { showAddresses(); true }
+            if (watched.keys.isNotEmpty()) {
+                menu.add(R.string.clear_watched).setOnMenuItemClickListener { askToClearWatched(); true }
+            }
             menu.add(R.string.reload).setOnMenuItemClickListener { parser.reload(); true }
             show()
         }
@@ -242,6 +254,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private fun open(url: String, from: PageLink? = null) {
         if (UnsupportedSites.matches(url)) return onUnsupported(url)
         opened = from
+        if (from == null) video = null
         playWhenFound = from != null
         wanted = null
         entered = null
@@ -254,13 +267,15 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     }
 
     private fun openVideo(link: PageLink) {
-        if (link.scripted) return openScripted(link)
+        val before = video
+        if (link !in page?.episodes.orEmpty()) video = link
+        if (link.scripted) return openScripted(link, before)
         // An episode has no picture of its own, so keep that of its series.
         open(link.url, if (link.image != null) link else link.copy(image = opened?.image))
     }
 
     /** The page changes by itself after this, with or without loading another one. */
-    private fun openScripted(link: PageLink) {
+    private fun openScripted(link: PageLink, videoBefore: PageLink?) {
         val isEpisode = page?.episodes.orEmpty().contains(link)
         // The page may go to another episode while keeping its address, but not its stream.
         if (isEpisode) {
@@ -268,7 +283,10 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             askedPageToPlay = false
         }
         parser.runTap(pageTools.openCardScript(link)) { found ->
-            if (found != "true") return@runTap toast(getString(R.string.no_stream))
+            if (found != "true") {
+                video = videoBefore
+                return@runTap toast(getString(R.string.no_stream))
+            }
             opened = if (isEpisode) link.copy(image = opened?.image) else link
             if (isEpisode) startReading()
             playWhenFound = true
@@ -406,6 +424,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             episodes = page?.episodes.orEmpty(),
             url = pageUrl,
             episode = page?.episode,
+            watchedEpisodes = page?.episodes.orEmpty().filterTo(HashSet()) { episodeKeys(it).any(watched.keys::contains) },
         )
         videosAdapter.submitList(videos.values.filter { it.url != link?.url })
         title.text = parser.site?.nameFor(resources.configuration.locales[0].toLanguageTag())
@@ -439,6 +458,43 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             parser.run(pageTools.moreScript())
             startReading()
         }
+    }
+
+    // ---- Watch history ----
+
+    private fun host() = pageUrl?.let(WebAddress::hostOf).orEmpty()
+
+    private fun episodeKeys(episode: PageLink) =
+        WatchHistory.episodeKeys(host(), video?.title ?: page?.title.orEmpty(), episode)
+
+    /** What plays on this page: the page itself, the video it belongs to, and the episode that is open. */
+    private fun playingKeys(): List<String> {
+        val episodes = page?.episodes.orEmpty()
+        val episode = episodes.firstOrNull { it.title == page?.episode } ?: episodes.firstOrNull { it.title == opened?.title }
+        return listOfNotNull(
+            pageUrl?.let(WatchHistory::pageKey),
+            video?.let { WatchHistory.videoKey(host(), it) },
+        ) + episode?.let(::episodeKeys).orEmpty()
+    }
+
+    private fun showWatched() {
+        val latest = watchLog.history
+        if (latest == watched) return
+        watched = latest
+        videosAdapter.isWatched = { WatchHistory.videoKey(host(), it) in latest.keys }
+        updateContent()
+    }
+
+    private fun askToClearWatched() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.clear_watched)
+            .setMessage(R.string.clear_watched_question)
+            .setPositiveButton(R.string.clear) { _, _ ->
+                watchLog.clear()
+                showWatched()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // ---- Menu ----
@@ -532,6 +588,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     private fun clickEntry(path: List<String>, entry: MenuEntry) {
         entry.url?.let { return open(it) }
+        opened = null
+        video = null
         parser.runTap(pageTools.clickScript(entry)) { found ->
             if (isDestroyed) return@runTap
             if (found == "true") clicked = path
@@ -543,6 +601,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** Some sites send phones from a category's address to their home page. There, its own menu still leads on. */
     private fun onWentTo(url: String) {
         pageLog.add(url)
+        val key = WatchHistory.pageKey(url)
+        video?.let { videoOfPage[key] = it } ?: run { video = videoOfPage[key] }
         clicked?.let { path ->
             if (url == menuUrl) return@let
             clicked = null
@@ -660,7 +720,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         parser.run("document.querySelectorAll('video,audio').forEach(m => m.pause())")
         val title = page?.title?.ifEmpty { null } ?: opened?.title.orEmpty()
         val order = StreamQueue.playbackOrder(streams.values, chosen)
-        startActivity(PlayerActivity.intent(this, title, order, parser::cookiesFor))
+        startActivity(PlayerActivity.intent(this, title, order, playingKeys(), parser::cookiesFor))
     }
 
     override fun onPause() {
@@ -672,6 +732,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     override fun onResume() {
         super.onResume()
+        showWatched()
         parser.resume()
         if (lazyMenuReader.isInitialized()) menuReader.resume()
         if (pageUrl != null) startReading()

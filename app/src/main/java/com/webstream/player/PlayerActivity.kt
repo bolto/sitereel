@@ -51,6 +51,9 @@ class PlayerActivity : AppCompatActivity() {
     private var position = C.TIME_UNSET
     private var playWhenReady = true
 
+    /** Whether the video is in the watch history. It only counts once it plays. */
+    private var isMarked = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -228,12 +231,16 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) queue.onPlaying()
+            if (!isPlaying) return
+            queue.onPlaying()
+            if (!isMarked) WatchLog(this@PlayerActivity).add(intent.getStringArrayListExtra(WATCHED).orEmpty())
+            isMarked = true
         }
     }
 
     companion object {
         private const val TITLE = "title"
+        private const val WATCHED = "watched"
         private const val STREAMS = "streams"
         private const val URL = "url"
         private const val TYPE = "type"
@@ -245,12 +252,17 @@ class PlayerActivity : AppCompatActivity() {
         private const val FAILURE = "failure"
         private const val MAX_TITLE = 200
 
-        /** [streams] in the order to try them, at most [StreamQueue.MAX_STREAMS] of them. */
+        /**
+         * [streams] in the order to try them, at most [StreamQueue.MAX_STREAMS] of them. [watched] is what to
+         * add to the watch history once one plays.
+         */
         fun intent(
-            context: Context, title: String, streams: List<DetectedStream>, cookiesFor: (String) -> String?
+            context: Context, title: String, streams: List<DetectedStream>, watched: List<String>,
+            cookiesFor: (String) -> String?,
         ): Intent =
             Intent(context, PlayerActivity::class.java)
                 .putExtra(TITLE, title.take(MAX_TITLE))
+                .putStringArrayListExtra(WATCHED, ArrayList(watched))
                 .putParcelableArrayListExtra(STREAMS, streams.mapTo(ArrayList()) { bundleOf(it, cookiesFor(it.url)) })
 
         private fun bundleOf(stream: DetectedStream, cookies: String?) = Bundle().apply {
