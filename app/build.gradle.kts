@@ -1,19 +1,38 @@
+import java.util.Properties
+
 plugins {
     // AGP 9 compiles Kotlin itself; no separate Kotlin plugin is needed.
     alias(libs.plugins.android.application)
 }
+
+// The key that signs releases is kept outside the project. Without it, releases are built unsigned.
+val signingFile = rootProject.file("../signing/keystore.properties")
+val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use(::load) }
 
 android {
     namespace = "com.webstream.player"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.webstream.player"
+        applicationId = "io.github.bolto.sitereel"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (signingFile.exists()) create("release") {
+            storeFile = signingFile.resolveSibling(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
+
+    buildTypes {
+        release { signingConfig = signingConfigs.findByName("release") }
     }
 
     androidResources {
