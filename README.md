@@ -29,6 +29,8 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
 - **The menu is the website's own:** headings as tabs, with the entries of the chosen one in a second row.
   Where a site's page for phones leaves entries out, the menu is read from its page for computers. It is kept
   for a day, so it is there at once next time.
+- **A film may have its player on another page.** Its own page then shows a play button, which presses that of the
+  website and goes on to the player. The button is known by its name, such as "Play", "Watch now" or "立即播放".
 - **Refresh,** the round arrow at the top, loads the page again, or asks once more for one that does not come.
 - **Lists come from the page for phones,** which is lighter. A menu entry that works by script has no address,
   so the first time it is chosen the app looks up where it leads, and remembers that.
@@ -130,4 +132,5 @@ taps may come while a screen is still opening, and miss.
 ## Licence
 
 [MIT](LICENSE). The app includes libraries under the Apache License 2.0: AndroidX and Media3, Material
-Components, Kotlin and its libraries, Coil, and OkHttp and Okio.
+Components, Kotlin and its libraries, Coil, and OkHttp and Okio. The tests, but not the app, include Vue and
+Vue Router under the MIT License.

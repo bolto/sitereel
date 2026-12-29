@@ -140,6 +140,7 @@ class TestSite : AutoCloseable {
                 }
                 html("Stuck", cards("Unstuck", 1..3))
             }
+            "vue" -> if (parts.getOrNull(1)?.endsWith(".js") == true) Response(200, "text/javascript", asset("vue/${parts[1]}")) else vuePage()
             "in-place" -> html("In place", """
                 <div id="main"></div>
                 <script>
@@ -230,6 +231,38 @@ class TestSite : AutoCloseable {
         """<a class="card" href="/watch/${name.replace(' ', '-')}-$it"><img src="/picture/$it.png"><h3>$name $it</h3></a>"""
     }
 
+    /** Built by Vue and its router, with neither links nor data in the page: a list, a page per film, and one for its player. */
+    private fun vuePage() = bare("""
+        <div id="app"><router-view></router-view></div>
+        <script src="/vue/vue.global.prod.js"></script><script src="/vue/vue-router.global.prod.js"></script>
+        <script>
+          // As if fetched, a moment after the page is there.
+          var later = function (work) { setTimeout(work, 300); };
+          var Cards = {
+            props: ['names'],
+            template: '<div class="card" v-for="(name, i) in names" :key="name" style="cursor:pointer" @click="${'$'}router.push(`/film/${'$'}{name}`)"><img :src="`/picture/${'$'}{i + 1}.png`"><h3>{{ name }}</h3></div>',
+          };
+          var List = {
+            components: { Cards }, data: function () { return { names: [] }; },
+            mounted: function () { later(() => { this.names = ['Vue-1', 'Vue-2', 'Vue-3']; }); },
+            template: '<cards :names="names" />',
+          };
+          var Film = {
+            components: { Cards }, data: function () { return { ready: false }; },
+            mounted: function () { later(() => { this.ready = true; }); },
+            template: '<div v-if="ready"><h1>{{ ${'$'}route.params.id }}</h1><button @click="${'$'}router.push(`/play/${'$'}{${'$'}route.params.id}`)">Play</button><cards :names="[1, 2, 3].map(n => `Other-${'$'}{n}`)" /></div>',
+          };
+          var Player = {
+            data: function () { return { source: null }; },
+            mounted: function () { later(() => { this.source = `/media/${'$'}{this.${'$'}route.params.id}/1.mp4`; }); },
+            template: '<h1>{{ ${'$'}route.params.id }}</h1><video :src="source" autoplay muted style="width:320px;height:180px"></video>',
+          };
+          Vue.createApp({}).use(VueRouter.createRouter({
+            history: VueRouter.createWebHistory('/vue'),
+            routes: [{ path: '/', component: List }, { path: '/film/:id', component: Film }, { path: '/play/:id', component: Player }],
+          })).mount('#app');
+        </script>""")
+
     /** Without links: a script opens the video. */
     private fun scriptedCards() = (1..3).joinToString("") {
         """
@@ -276,7 +309,7 @@ class TestSite : AutoCloseable {
 
     /** Refused unless asked for by the page of the same episode, with the site's cookie. */
     private fun media(video: String, episode: String, headers: Map<String, String>): Response {
-        val pages = listOfNotNull("${url}watch/$video/$episode", "${url}watch/$video".takeIf { episode == "1" })
+        val pages = listOfNotNull("${url}watch/$video/$episode", "${url}watch/$video".takeIf { episode == "1" }, "${url}vue/play/$video")
         if (!isAllowed(pages, headers)) return Response(403)
         val range = Regex("bytes=(\\d+)-(\\d*)").find(headers["range"].orEmpty())
             ?: return Response(200, "video/mp4", clip, mapOf("Accept-Ranges" to "bytes"))
