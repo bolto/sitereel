@@ -204,15 +204,16 @@ abstract class AppTest {
 
     /** The position shown by the player's controls. */
     private fun playedSeconds(): Int = await("the player's position") {
-        val position = view("exo_position")
-        val shown = device.findObject(position) ?: run {
-            // The controls hide by themselves. Their buttons are in the middle, so tap beside those.
-            device.findObject(view("player"))?.visibleBounds?.let {
-                device.click(it.left + it.width() / 5, it.top + it.height() * 2 / 5)
-            }
-            device.wait(Until.findObject(position), 2_000)
+        control("exo_position")?.text?.split(':')?.fold(0) { total, part -> total * 60 + part.toInt() }
+    }
+
+    /** One of the player's controls, which hide by themselves. Null if they do not show yet. */
+    protected fun control(id: String): UiObject2? = device.findObject(view(id)) ?: run {
+        // Their buttons are in the middle, so tap beside those.
+        device.findObject(view("player"))?.visibleBounds?.let {
+            device.click(it.left + it.width() / 5, it.top + it.height() * 2 / 5)
         }
-        shown?.text?.split(':')?.fold(0) { total, part -> total * 60 + part.toInt() }
+        device.wait(Until.findObject(view(id)), 2_000)
     }
 
     /** Leaves the player, and forgets the requests so that the next video can be checked. */

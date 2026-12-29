@@ -44,4 +44,5 @@
     <string name="watched_episode">%1$s，已看</string>
     <string name="clear_watched">清除觀看記錄</string>
     <string name="clear_watched_question">要移除所有網站上全部影片的「已看」標記嗎？</string>
+    <string name="close_player">關閉播放器</string>
 </resources>
