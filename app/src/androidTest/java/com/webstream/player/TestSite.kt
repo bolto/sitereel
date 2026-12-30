@@ -141,6 +141,31 @@ class TestSite : AutoCloseable {
                 html("Stuck", cards("Unstuck", 1..3))
             }
             "vue" -> if (parts.getOrNull(1)?.endsWith(".js") == true) Response(200, "text/javascript", asset("vue/${parts[1]}")) else vuePage()
+            // Its pages have no address, and the elements of one are used again for the next.
+            "pages" -> bare("""
+                <div id="list">${scriptedCards()}${scriptedCards()}</div>
+                <ul class="x-pagination" style="display:flex;list-style:none">${listOf("prev", "1", "2", "3", "next").joinToString("") {
+                    "<li id=\"p$it\" class=\"x-pagination__item${if (it.length > 1) " x-pagination__item--$it" else ""}\" style=\"padding:12px\" onclick=\"go('$it')\">${if (it.length > 1) "<i>&nbsp;&nbsp;</i>" else it}</li>"
+                }}</ul>
+                <script>
+                  var now = 1;
+                  function show() {
+                    document.querySelectorAll('.card').forEach(function (card, i) {
+                      var name = 'Part-' + now + '-' + (i + 1);
+                      card.querySelector('h3').textContent = name;
+                      card.querySelector('img').onclick = function () { location.href = '/watch/' + name; };
+                    });
+                    [1, 2, 3].forEach(function (n) { document.getElementById('p' + n).classList.toggle('x-pagination__item--active', n === now); });
+                    document.getElementById('pprev').classList.toggle('x-pagination__item--disabled', now === 1);
+                    document.getElementById('pnext').classList.toggle('x-pagination__item--disabled', now === 3);
+                  }
+                  function go(to) {
+                    var target = to === 'prev' ? now - 1 : to === 'next' ? now + 1 : +to;
+                    if (target < 1 || target > 3) return;
+                    setTimeout(function () { now = target; show(); }, 500);
+                  }
+                  show();
+                </script>""")
             "in-place" -> html("In place", """
                 <div id="main"></div>
                 <script>

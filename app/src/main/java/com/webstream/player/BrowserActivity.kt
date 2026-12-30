@@ -32,6 +32,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.webstream.shared.DetectedStream
+import com.webstream.shared.ListPage
 import com.webstream.shared.MenuEntry
 import com.webstream.shared.PageContent
 import com.webstream.shared.PageLink
@@ -64,6 +65,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     private val videosAdapter = VideosAdapter(::imageHeaders, { list.post(::layOutCards) }) { openVideo(it) }
     private val watchAdapter = WatchAdapter(::imageHeaders, ::playOrFind, ::chooseStream) { openVideo(it) }
+
+    private val pagesAdapter = PagesAdapter(::openListPage)
 
     /** The videos read so far, keyed by URL, as pages may add some and drop others over time. */
     private val videos = LinkedHashMap<String, PageLink>()
@@ -225,10 +228,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         list = findViewById(R.id.videos)
         list.layoutManager = GridLayoutManager(this, 1).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-                override fun getSpanSize(position: Int) = if (position < watchAdapter.itemCount) spanCount else 1
+                override fun getSpanSize(position: Int) = 
+                    if (position < watchAdapter.itemCount || position >= watchAdapter.itemCount + videosAdapter.itemCount) spanCount else 1
             }
         }
-        list.adapter = ConcatAdapter(watchAdapter, videosAdapter)
+        list.adapter = ConcatAdapter(watchAdapter, videosAdapter, pagesAdapter)
         list.itemAnimator = null // Lists come in parts, and fading each in would leave the screen blank at first.
         layOutCards()
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -425,6 +429,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
                 wanted = null
                 toast(getString(R.string.not_opened))
             }
+            // Where all fits on the screen, there is no scrolling to ask for more.
+            if (page?.next != null && isSettled() && videos.isNotEmpty() && !list.canScrollVertically(1)) loadMore()
             if (canRest()) parser.rest() else parser.wake()
             handler.removeCallbacks(readPage)
             if (readsLeft > 0) handler.postDelayed(readPage, if (readsLeft > SLOW_READS) FAST_READ_MS else SLOW_READ_MS)
@@ -557,6 +563,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val hasChanged = cards != videosAdapter.currentList || watchAdapter.state != stateBefore
         val showTop = toTop || (wasAtTop && hasChanged)
         if (videos.isNotEmpty()) toTop = false
+        pagesAdapter.pages = if (cards.isEmpty()) emptyList() else page?.pages.orEmpty()
         videosAdapter.submitList(cards) {
             if (showTop && list.scrollState == RecyclerView.SCROLL_STATE_IDLE) list.scrollToPosition(0)
         }
@@ -580,7 +587,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     }
 
     private fun loadMore() {
-        if (requested) return
+        // Those pages are for the user to choose. The website shows one in place of another.
+        if (requested || page?.pages.orEmpty().isNotEmpty()) return
         val next = page?.next
         if (next != null) {
             opened = null
@@ -590,6 +598,24 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         } else {
             parser.run(pageTools.moreScript())
             startReading()
+        }
+    }
+
+    private fun openListPage(target: ListPage) {
+        if (target.current) return
+        opened = null
+        video = null
+        playWhenFound = false
+        appending = false
+        awaitChange()
+        // From its top, as pictures may only load once scrolled to.
+        parser.runTap("(function () { var found = ${pageTools.openCardScript(target.url)}; scrollTo(0, 0); return found; })()") { found ->
+            if (isDestroyed) return@runTap
+            startReading()
+            if (found == "true") return@runTap
+            clickedSize = null
+            leftTitles = emptySet()
+            toast(getString(R.string.not_opened))
         }
     }
 

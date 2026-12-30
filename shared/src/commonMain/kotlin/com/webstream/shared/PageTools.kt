@@ -27,6 +27,18 @@ data class PageLink(
     val scripted: Boolean = false,
 )
 
+/** A button for a page of a list, which the website opens by script. */
+@Serializable
+data class ListPage(
+    /** Its number, or "…" for some in between. Empty if it is a [step]. */
+    val title: String,
+    /** For [PageTools.openCardScript], as of a [PageLink]. */
+    val url: String,
+    /** -1 for the previous page and 1 for the next, or else 0. */
+    val step: Int = 0,
+    val current: Boolean = false,
+)
+
 /** What a web page offers, for showing it natively. */
 @Serializable
 data class PageContent(
@@ -38,6 +50,8 @@ data class PageContent(
     val episode: String? = null,
     /** The following page of the same list, if there is one. */
     val next: String? = null,
+    /** The pages of the list, if they have no address of their own. */
+    val pages: List<ListPage> = emptyList(),
     /** Whether the page itself plays a video, rather than only listing some. */
     val hasPlayer: Boolean = false,
     /** What opens the player, on the page of a single video that has it on another page. */
@@ -73,7 +87,9 @@ class PageTools(source: String) {
     fun pageScript(): String = "$tools.page()"
 
     /** Opens a scripted link. Gives true if it was still there. */
-    fun openCardScript(link: PageLink): String = "$tools.openCard(${literal(link.url)})"
+    fun openCardScript(link: PageLink): String = openCardScript(link.url)
+
+    fun openCardScript(url: String): String = "$tools.openCard(${literal(url)})"
 
     /** Starts the page's own player, silently, so that it requests its stream. */
     fun playScript(): String = "$tools.play()"
