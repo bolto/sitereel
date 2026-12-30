@@ -40,6 +40,16 @@ data class ListPage(
 )
 
 private val NUMBER = Regex("[0-9]+")
+private val EPISODE_NAME = Regex("(更新[至到])?第\\s*[0-9]+\\s*[集话話回期]|\\b(ep|episode)\\.?\\s*[0-9]+\\b", RegexOption.IGNORE_CASE)
+
+/**
+ * What to call an episode. [series] may be the title of a page that still names another episode, or be
+ * empty if it is not known.
+ */
+fun episodeTitle(series: String, episode: PageLink): String {
+    val name = series.replace(EPISODE_NAME, " ").replace(Regex("\\s+"), " ").trim { it in " -–—·|:：,，" }
+    return if (name.isEmpty()) episode.title else "$name · ${episode.title}"
+}
 
 /** What a web page offers, for showing it natively. */
 @Serializable

@@ -178,7 +178,7 @@ class TestSite : AutoCloseable {
                   show('Place');
                 </script>""")
             // Plays its episodes in place, and has the video of the one before for a moment.
-            "one-page" -> html("One page", """
+            "one-page" -> html("One page Episode 1", """
                 <video></video>
                 <div class="episodes">${(1..EPISODES).joinToString("") { "<span class=\"clickable\" onclick=\"show($it, 1500)\">Episode $it</span>" }}</div>
                 <script>

@@ -99,7 +99,7 @@ class BrowsingTest : AppTest() {
         assertFalse(device.hasObject(By.desc(text(R.string.next_page))))
         choosePage(By.desc(text(R.string.previous_page)))
         tap(card("Part-2-2"))
-        await(view("video_title").text("Part-2-2 part 1"))
+        await(view("video_title").text("Part-2-2 · Episode 1"))
     }
 
     private fun choosePage(button: BySelector) {

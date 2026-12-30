@@ -43,6 +43,7 @@ import com.webstream.shared.StreamQueue
 import com.webstream.shared.UnsupportedSites
 import com.webstream.shared.WatchHistory
 import com.webstream.shared.WebAddress
+import com.webstream.shared.episodeTitle
 
 /**
  * Shows a website's videos, menus and search natively, and plays its streams in [PlayerActivity].
@@ -572,7 +573,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val wasAtTop = !list.canScrollVertically(-1)
         val stateBefore = watchAdapter.state
         watchAdapter.state = if (!isVideo) null else WatchState(
-            title = page?.title?.takeIf { (hasPlayer || isSeries) && it.isNotEmpty() } ?: link?.title.orEmpty(),
+            title = when {
+                isSeries -> page?.title?.ifEmpty { null } ?: link?.title.orEmpty()
+                hasPlayer || page == null -> playingTitle()
+                else -> link?.title.orEmpty()
+            },
             image = link?.image,
             tried = (askedPageToPlay && !isSeries) || hasNone,
             canPlay = !hasNone,
@@ -580,7 +585,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             streamCount = streams.size,
             episodes = page?.episodes.orEmpty(),
             url = pageUrl,
-            episode = page?.episode,
+            episode = (if (hasPlayer) playingEpisode()?.title else null) ?: page?.episode,
             watchedEpisodes = page?.episodes.orEmpty().filterTo(HashSet()) { episodeKeys(it).any(watched.keys::contains) },
         )
         // Else the list would keep its place, below what was put above it.
@@ -661,6 +666,12 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             ?: episodes.firstOrNull { it.url == pageUrl }
             ?: episodes.firstOrNull { it.title == page?.episode }
             ?: chosen
+    }
+
+    /** Not simply the page's title, which may still be that of the episode before, or never tell the episode. */
+    private fun playingTitle(): String {
+        val ofPage = page?.title.orEmpty()
+        return playingEpisode()?.let { episodeTitle(video?.title ?: ofPage, it) } ?: ofPage.ifEmpty { opened?.title.orEmpty() }
     }
 
     /** What plays on this page: the page itself, the video it belongs to, and the episode that is open. */
@@ -926,11 +937,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** The other streams are passed along too, in case [chosen] or the best one does not play. */
     private fun openPlayer(chosen: DetectedStream? = null) {
         parser.run("document.querySelectorAll('video,audio').forEach(m => m.pause())")
-        val title = page?.title?.ifEmpty { null } ?: opened?.title.orEmpty()
         val order = StreamQueue.playbackOrder(streams.values, chosen)
         nextEpisode = playingEpisode()?.let { page?.episodeAfter(it) }
         PlayerActivity.onNext = goOn
-        startActivity(PlayerActivity.intent(this, title, order, playingKeys(), nextEpisode?.title, parser::cookiesFor))
+        val nextTitle = nextEpisode?.let { episodeTitle(video?.title ?: page?.title.orEmpty(), it) }
+        startActivity(PlayerActivity.intent(this, playingTitle(), order, playingKeys(), nextTitle, parser::cookiesFor))
         if (goingOn) {
             goingOn = false
             pauseReading()
