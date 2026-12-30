@@ -1,6 +1,9 @@
 package com.webstream.player
 
+import android.os.SystemClock
+import androidx.test.uiautomator.By
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -46,6 +49,77 @@ class PlaybackTest : AppTest() {
                 assertPlays("Film-2", number)
             }
         }
+    }
+
+    @Test
+    fun nextButtonGoesThroughTheEpisodes() {
+        tap(card("Film 2"))
+        assertPlays("Film-2", 1)
+        for (number in 2..3) {
+            site.requests.clear()
+            await("the next button") { control("exo_next") }.click()
+            await(view("title").text("Film-2 part $number"))
+            assertPlays("Film-2", number)
+        }
+        // There is none after the last.
+        control("exo_play_pause")
+        assertFalse(device.hasObject(view("exo_next")))
+        // Closing the player leads to the page of the episode that it showed last.
+        leavePlayer()
+        await(view("video_title").text("Film-2 part 3"))
+        for (number in 1..3) await(By.desc(text(R.string.watched_episode, "Episode $number")))
+    }
+
+    @Test
+    fun goesOnByItselfAtTheEnd() {
+        tap(card("Film 1"))
+        assertPlays("Film-1", 1)
+        site.requests.clear()
+        await("the end of the time bar") { control("exo_progress") }.visibleBounds.let { device.click(it.right - 2, it.centerY()) }
+        await(view("title").text("Film-1 part 2"))
+        assertAdvances()
+        assertTrue(site.requests.any { it.isFromApp && it.path == site.mediaPath("Film-1", 2) })
+        // Android may restart the screen, which must stay with this episode.
+        recreateActivity()
+        await(view("title").text("Film-1 part 2"))
+        assertAdvances()
+    }
+
+    /** The page still has the video before when the next episode is asked for. */
+    @Test
+    fun nextButtonWorksWhereEpisodesPlayInPlace() {
+        start(BrowserActivity.intent(context, site.url + "one-page"))
+        tap(episode(1))
+        assertPlays("one-page", 1)
+        for (number in 2..3) {
+            site.requests.clear()
+            await("the next button") { control("exo_next") }.click()
+            await("the stream of episode $number") {
+                true.takeIf { site.requests.any { it.isFromApp && it.path == site.mediaPath("one-page", number) } }
+            }
+            assertPlays("one-page", number)
+        }
+    }
+
+    @Test
+    fun staysClosedIfLeftBeforeTheNextEpisodeIsFound() {
+        chooseCategory("Bad")
+        tap(card("Slow 1"))
+        assertPlays("Slow-1", 1)
+        await("the next button") { control("exo_next") }.click()
+        await(view("waiting"))
+        await(view("title").text("Episode 2"))
+        tap(view("close"))
+        await(view("video_title").text("Slow-1 part 2"))
+        // Its stream comes after 5 seconds, when the player must not open by itself any more.
+        val end = SystemClock.uptimeMillis() + 7_000
+        while (SystemClock.uptimeMillis() < end) {
+            assertFalse(device.hasObject(view("player")))
+            SystemClock.sleep(200)
+        }
+        tap(view("play_video"))
+        site.requests.clear()
+        assertPlays("Slow-1", 2)
     }
 
     /** With the real Vue, as many sites are made. A film's own page has no player, only a button that leads to it. */

@@ -11,12 +11,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
+import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.lifecycle.Lifecycle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -35,13 +38,17 @@ import com.webstream.shared.StreamQueue
 import com.webstream.shared.StreamType
 import java.security.cert.CertificateException
 
-/** Plays a video fullscreen, trying the streams found for it in turn until one works. */
+/**
+ * Plays a video fullscreen, trying the streams found for it in turn until one works. Goes on to the next
+ * episode, if there is one, once the page behind has found it and calls for this screen again.
+ */
 @OptIn(UnstableApi::class)
 class PlayerActivity : AppCompatActivity() {
 
     private lateinit var view: PlayerView
     private lateinit var topBar: View
     private lateinit var failureView: View
+    private lateinit var waitingView: View
     private lateinit var streams: List<DetectedStream>
 
     /** The site's cookies for each of [streams]. */
@@ -54,17 +61,21 @@ class PlayerActivity : AppCompatActivity() {
     /** Whether the video is in the watch history. It only counts once it plays. */
     private var isMarked = false
 
+    /** Whether the page behind is finding the next episode. */
+    private val isWaiting get() = waitingView.isVisible
+    private val giveUp = Runnable { finish() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_player)
         view = findViewById(R.id.player)
         topBar = findViewById(R.id.top_bar)
-        findViewById<TextView>(R.id.title).text = intent.getStringExtra(TITLE)
         failureView = findViewById(R.id.failure)
+        waitingView = findViewById(R.id.waiting)
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
             // The controls may still be fading out when a failure is shown, which keeps the bar.
-            topBar.isVisible = it == View.VISIBLE || failureView.isVisible
+            topBar.isVisible = it == View.VISIBLE || failureView.isVisible || isWaiting
         })
         val padding = topBar.paddingLeft
         ViewCompat.setOnApplyWindowInsetsListener(topBar) { _, insets ->
@@ -75,20 +86,61 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.close).setOnClickListener { finish() }
         findViewById<View>(R.id.failure_back).setOnClickListener { finish() }
         findViewById<View>(R.id.failure_retry).setOnClickListener { retry() }
-        val given = IntentCompat.getParcelableArrayListExtra(intent, STREAMS, Bundle::class.java).orEmpty()
-        streams = given.map(::streamOf)
-        cookies = given.map { it.getString(COOKIES) }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.hideSystemBars()
         savedInstanceState?.let {
+            // Android itself only keeps the first one.
+            BundleCompat.getParcelable(it, VIDEO, Intent::class.java)?.let(::setIntent)
             position = it.getLong(POSITION, C.TIME_UNSET)
             playWhenReady = it.getBoolean(PLAY_WHEN_READY, true)
         }
+        readIntent()
         queue = StreamQueue(
             streams,
             savedInstanceState?.getInt(CURRENT) ?: 0,
             savedInstanceState?.getString(FAILURE)?.let(PlaybackFailure::valueOf),
         )
+    }
+
+    private fun readIntent() {
+        findViewById<TextView>(R.id.title).text = intent.getStringExtra(TITLE)
+        val given = IntentCompat.getParcelableArrayListExtra(intent, STREAMS, Bundle::class.java).orEmpty()
+        streams = given.map(::streamOf)
+        cookies = given.map { it.getString(COOKIES) }
+        view.setShowNextButton(intent.hasExtra(NEXT))
+    }
+
+    /** The next episode has been found. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        stopPlayer()
+        stopWaiting()
+        failureView.isVisible = false
+        topBar.isVisible = false
+        position = C.TIME_UNSET
+        playWhenReady = true
+        isMarked = false
+        readIntent()
+        queue = StreamQueue(streams)
+        // Otherwise onStart does.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startPlayer()
+    }
+
+    private fun playNext() {
+        val next = intent.getStringExtra(NEXT) ?: return
+        stopPlayer()
+        if (onNext?.invoke() != true) return finish()
+        findViewById<TextView>(R.id.title).text = next
+        waitingView.isVisible = true
+        topBar.isVisible = true
+        // Its page is behind this screen, and tells what is wrong.
+        view.postDelayed(giveUp, WAIT_MS)
+    }
+
+    private fun stopWaiting() {
+        view.removeCallbacks(giveUp)
+        waitingView.isVisible = false
     }
 
     override fun onStart() {
@@ -99,11 +151,15 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         stopPlayer()
+        // Android would not let the page call for this screen from the background.
+        if (isWaiting) finish()
+        stopWaiting()
         super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         rememberPosition()
+        outState.putParcelable(VIDEO, intent)
         outState.putLong(POSITION, position)
         outState.putBoolean(PLAY_WHEN_READY, playWhenReady)
         outState.putInt(CURRENT, queue.current)
@@ -127,7 +183,7 @@ class PlayerActivity : AppCompatActivity() {
             .setHandleAudioBecomingNoisy(true)
             .build()
             .also {
-                view.player = it
+                view.player = if (intent.hasExtra(NEXT)) WithNext(it) else it
                 it.addListener(PlaybackListener())
                 it.setMediaItem(item, position)
                 it.playWhenReady = playWhenReady
@@ -209,7 +265,22 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Lets the player's own button lead to the next episode, although only one is loaded at a time. */
+    private inner class WithNext(player: Player) : ForwardingPlayer(player) {
+        override fun getAvailableCommands(): Player.Commands =
+            super.getAvailableCommands().buildUpon().add(COMMAND_SEEK_TO_NEXT).build()
+
+        override fun isCommandAvailable(command: Int) = command == COMMAND_SEEK_TO_NEXT || super.isCommandAvailable(command)
+
+        override fun seekToNext() = playNext()
+    }
+
     private inner class PlaybackListener : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            // Only after one that did play, or it could run through a whole series.
+            if (playbackState == Player.STATE_ENDED && isMarked) playNext()
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                 // Paused for longer than the live stream goes back. Nothing is wrong with it.
@@ -242,6 +313,8 @@ class PlayerActivity : AppCompatActivity() {
     companion object {
         private const val TITLE = "title"
         private const val WATCHED = "watched"
+        private const val NEXT = "next"
+        private const val VIDEO = "video"
         private const val STREAMS = "streams"
         private const val URL = "url"
         private const val TYPE = "type"
@@ -252,18 +325,26 @@ class PlayerActivity : AppCompatActivity() {
         private const val CURRENT = "current"
         private const val FAILURE = "failure"
         private const val MAX_TITLE = 200
+        private const val WAIT_MS = 30_000L
+
+        /**
+         * Has the page behind find the next episode and call for this screen again. Returns whether it can.
+         * Set by that page, so null once it is gone.
+         */
+        var onNext: (() -> Boolean)? = null
 
         /**
          * [streams] in the order to try them, at most [StreamQueue.MAX_STREAMS] of them. [watched] is what to
-         * add to the watch history once one plays.
+         * add to the watch history once one plays. [next] is the title of the next episode, if there is one.
          */
         fun intent(
             context: Context, title: String, streams: List<DetectedStream>, watched: List<String>,
-            cookiesFor: (String) -> String?,
+            next: String?, cookiesFor: (String) -> String?,
         ): Intent =
             Intent(context, PlayerActivity::class.java)
                 .putExtra(TITLE, title.take(MAX_TITLE))
                 .putStringArrayListExtra(WATCHED, ArrayList(watched))
+                .apply { if (next != null) putExtra(NEXT, next) }
                 .putParcelableArrayListExtra(STREAMS, streams.mapTo(ArrayList()) { bundleOf(it, cookiesFor(it.url)) })
 
         private fun bundleOf(stream: DetectedStream, cookies: String?) = Bundle().apply {

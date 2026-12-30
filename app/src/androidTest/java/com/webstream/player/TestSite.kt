@@ -119,7 +119,7 @@ class TestSite : AutoCloseable {
                   alert('$DIALOG_TEXT 1'); confirm('$DIALOG_TEXT 2'); prompt('$DIALOG_TEXT 3');
                   document.getElementById('late').innerHTML = `${cards("Quiet", 1..3)}`;
                 </script>""")
-            "broken" -> html("Broken", cards("Backup", 1..1) + cards("Gone", 1..1))
+            "broken" -> html("Broken", cards("Backup", 1..1) + cards("Gone", 1..1) + cards("Slow", 1..1))
             // Changes its address at once, and its list only when that has come.
             "router", "query" -> bare("""
                 <div class="top-nav">${listOf("Old", "New", "Other").joinToString("") { "<div onclick=\"go('$it')\">$it</div>" }}</div>
@@ -176,6 +176,15 @@ class TestSite : AutoCloseable {
                     }).join('');
                   }
                   show('Place');
+                </script>""")
+            // Plays its episodes in place, and has the video of the one before for a moment.
+            "one-page" -> html("One page", """
+                <video></video>
+                <div class="episodes">${(1..EPISODES).joinToString("") { "<span class=\"clickable\" onclick=\"show($it, 1500)\">Episode $it</span>" }}</div>
+                <script>
+                  function show(number, delay) {
+                    setTimeout(function () { document.querySelector('video').src = '/media/one-page/' + number + '.mp4'; }, delay);
+                  }
                 </script>""")
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
@@ -314,9 +323,9 @@ class TestSite : AutoCloseable {
             video.src = '${if (video.startsWith("Gone")) "/missing/2.mp4" else mediaPath(video, episode)}';
             video.play().catch(function () {});
           }
-          ${if (episode % 2 == 0) "start();" else ""}
+          ${if (episode % 2 == 0) (if (video.startsWith("Slow")) "setTimeout(start, 5000); start = function () {};" else "start();") else ""}
         </script>
-        <div>${(1..EPISODES).joinToString(" ") { """<a href="/watch/$video/$it">Episode $it</a>""" }}</div>
+        <div>${(1..EPISODES).joinToString(" ") { """<a href="/watch/$video/$it"${if (it == episode) " class=\"active\"" else ""}>Episode $it</a>""" }}</div>
         """,
     )
 
@@ -334,7 +343,7 @@ class TestSite : AutoCloseable {
 
     /** Refused unless asked for by the page of the same episode, with the site's cookie. */
     private fun media(video: String, episode: String, headers: Map<String, String>): Response {
-        val pages = listOfNotNull("${url}watch/$video/$episode", "${url}watch/$video".takeIf { episode == "1" }, "${url}vue/play/$video")
+        val pages = listOfNotNull("${url}watch/$video/$episode", "${url}watch/$video".takeIf { episode == "1" }, "${url}vue/play/$video", "${url}$video")
         if (!isAllowed(pages, headers)) return Response(403)
         val range = Regex("bytes=(\\d+)-(\\d*)").find(headers["range"].orEmpty())
             ?: return Response(200, "video/mp4", clip, mapOf("Accept-Ranges" to "bytes"))

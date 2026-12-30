@@ -85,6 +85,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private var watched = WatchHistory()
     private var askedPageToPlay = false
 
+    /** The episode after the one in the player, and whether it is being found while the player is in front. */
+    private var nextEpisode: PageLink? = null
+    private var goingOn = false
+    private val goOn: () -> Boolean = ::openNextEpisode
+
     /** Whether the page being loaded continues the list of the one before. */
     private var appending = false
 
@@ -149,6 +154,10 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** Streams seen on the current page, keyed by URL. Main thread only. */
     private val streams = LinkedHashMap<String, DetectedStream>()
 
+    /** Those of the video before, which a page that changes in place may still have for a moment, and since when. */
+    private var leftStreams: Set<String> = emptySet()
+    private var leftAt = 0L
+
     private val pageTools by lazy {
         PageTools(assets.open("page_tools.js").bufferedReader().use { it.readText() })
     }
@@ -210,6 +219,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         onBackPressedDispatcher.addCallback(this) {
             if (resolving) return@addCallback stopResolving()
             if (!parser.canGoBack) return@addCallback finish()
+            leftStreams = emptySet()
             opened = null
             video = null
             chosen = emptyList()
@@ -309,6 +319,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         asked = url
         // Stops reading the old page at once. An address within the same page is not requested.
         requested = pageUrl?.substringBefore('#') != url.substringBefore('#')
+        leftStreams = emptySet()
         if (!requested && pageUrl != url) leftTitles = titles
         parser.load(url)
     }
@@ -332,6 +343,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** The page changes by itself after this, with or without loading another one. */
     private fun openScripted(link: PageLink, videoBefore: PageLink?) {
         val isEpisode = page?.episodes.orEmpty().contains(link)
+        leftStreams = if (isEpisode && link == playingEpisode()) emptySet() else streams.keys.toSet()
+        leftAt = SystemClock.uptimeMillis()
         // The page may go to another episode while keeping its address, but not its stream.
         if (isEpisode) {
             streams.clear()
@@ -504,7 +517,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         }
         if (read.hasPlayer) {
             val headers = mapOf("Referer" to read.url, "User-Agent" to parser.userAgent)
-            read.media.filter { it !in streams && !parser.isBlocked(it) }
+            read.media.filter { it !in streams && !isLeftStream(it) && !parser.isBlocked(it) }
                 .mapNotNull { StreamDetector.fromPlayer(it, headers, parser.site) }
                 .forEach { streams[it.url] = it }
         }
@@ -627,9 +640,20 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         WatchHistory.episodeKeys(host(), video?.title ?: page?.title.orEmpty(), episode)
 
     /** What plays on this page: the page itself, the video it belongs to, and the episode that is open. */
-    private fun playingKeys(): List<String> {
+    /** The episode that the page plays, if it tells or if it was chosen here. It may be missing from the page's list. */
+    private fun playingEpisode(): PageLink? {
         val episodes = page?.episodes.orEmpty()
-        val episode = episodes.firstOrNull { it.title == page?.episode } ?: episodes.firstOrNull { it.title == opened?.title }
+        // The one chosen comes first, as the page's own mark may lag behind. A video could have a number for a title.
+        val chosen = opened?.takeIf { it.title != video?.title }
+        return episodes.firstOrNull { it.url == chosen?.url }
+            ?: episodes.firstOrNull { it.title == chosen?.title }
+            ?: episodes.firstOrNull { it.url == pageUrl }
+            ?: episodes.firstOrNull { it.title == page?.episode }
+            ?: chosen
+    }
+
+    private fun playingKeys(): List<String> {
+        val episode = playingEpisode()?.takeIf { it in page?.episodes.orEmpty() }
         return listOfNotNull(
             pageUrl?.takeIf { !changedInPlace }?.let(WatchHistory::pageKey),
             video?.let { WatchHistory.videoKey(host(), it) },
@@ -892,18 +916,41 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         parser.run("document.querySelectorAll('video,audio').forEach(m => m.pause())")
         val title = page?.title?.ifEmpty { null } ?: opened?.title.orEmpty()
         val order = StreamQueue.playbackOrder(streams.values, chosen)
-        startActivity(PlayerActivity.intent(this, title, order, playingKeys(), parser::cookiesFor))
+        nextEpisode = playingEpisode()?.let { page?.episodeAfter(it) }
+        PlayerActivity.onNext = goOn
+        startActivity(PlayerActivity.intent(this, title, order, playingKeys(), nextEpisode?.title, parser::cookiesFor))
+        if (goingOn) {
+            goingOn = false
+            pauseReading()
+        }
+    }
+
+    /** Finds the next episode behind the player, which waits for it. Returns whether there is one. */
+    private fun openNextEpisode(): Boolean {
+        val next = nextEpisode ?: return false
+        nextEpisode = null
+        goingOn = true
+        parser.resume()
+        openVideo(next)
+        return true
     }
 
     override fun onPause() {
+        pauseReading()
+        super.onPause()
+    }
+
+    private fun pauseReading() {
         parser.pause()
         if (lazyMenuReader.isInitialized()) menuReader.pause()
         handler.removeCallbacks(readPage)
-        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        // The player was closed before the next episode was found, so it should not open again by itself.
+        if (goingOn) playWhenFound = false
+        goingOn = false
         showWatched()
         parser.resume()
         if (lazyMenuReader.isInitialized()) menuReader.resume()
@@ -917,6 +964,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        if (PlayerActivity.onNext === goOn) PlayerActivity.onNext = null
         parser.close()
         if (lazyMenuReader.isInitialized()) menuReader.close()
         super.onDestroy()
@@ -925,6 +973,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     // ---- From the parser ----
 
     override fun onPageRequested() {
+        leftStreams = emptySet()
         requested = true
         clearPage()
     }
@@ -953,7 +1002,11 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         onWentTo(url)
     }
 
+    /** Not for long, as the next video could also have the same stream. */
+    private fun isLeftStream(url: String) = url in leftStreams && SystemClock.uptimeMillis() - leftAt < NO_CHANGE_MS
+
     override fun onStreamFound(stream: DetectedStream) {
+        if (isLeftStream(stream.url)) return
         streams[stream.url] = stream
         updateContent()
     }

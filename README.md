@@ -36,6 +36,9 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
 - **Refresh,** the round arrow at the top, loads the page again, or asks once more for one that does not come.
 - **Lists come from the page for phones,** which is lighter. A menu entry that works by script has no address,
   so the first time it is chosen the app looks up where it leads, and remembers that.
+- **Series go on by themselves:** at the end of an episode the player goes on to the next one, and its *next* button
+  does so at once. The app finds the stream on the next episode's page meanwhile. After the last episode, for a
+  single film, or where a page does not tell which episode it plays, there is no such button.
 - **Played videos are marked:** a dimmed picture with a *Watched* badge and a grey title, and a grey, ticked
   episode. Marks are kept on the device; *Clear watch history* in the menu removes them.
 - **Addresses can be copied** to open the same page in a browser: tap the one under the site's name, or choose

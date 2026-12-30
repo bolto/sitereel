@@ -12,6 +12,14 @@
         android:keepScreenOn="true"
         app:show_buffering="when_playing" />
 
+    <!-- While the next episode is being found. -->
+    <ProgressBar
+        android:id="@+id/waiting"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:visibility="gone" />
+
     <!-- Covers the player when nothing is left to play. -->
     <LinearLayout
         android:id="@+id/failure"
