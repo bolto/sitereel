@@ -47,6 +47,19 @@ class PageToolsTest {
     }
 
     @Test
+    fun namesEpisodes() {
+        val episode = PageLink("第2集", "https://x.com/2")
+        mapOf(
+            "长安" to "长安 · 第2集",
+            "长安 第1集" to "长安 · 第2集",
+            "长安 - 第 1 集 - 在线观看" to "长安 - - 在线观看 · 第2集",
+            "Area 51 - Episode 1" to "Area 51 · 第2集",
+            "Episode 1" to "第2集",
+            "" to "第2集",
+        ).forEach { (series, expected) -> assertEquals(expected, episodeTitle(series, episode)) }
+    }
+
+    @Test
     fun quotesTextSafely() {
         assertEquals("""TOOLS.search("a\"); alert(\"\\", null)""", tools.searchScript("a\"); alert(\"\\", null))
         assertEquals("TOOLS.menu(null)", tools.menuScript(null))

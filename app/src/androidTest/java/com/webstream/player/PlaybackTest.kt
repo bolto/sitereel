@@ -33,7 +33,7 @@ class PlaybackTest : AppTest() {
         assertPlays("Film-1", 1)
         await("the close button") { control("close") }.click()
         awaitGone(view("player"))
-        await(view("video_title").text("Film-1 part 1"))
+        await(view("video_title").text("Film 1 · Episode 1"))
         await(episode(2))
     }
 
@@ -58,7 +58,7 @@ class PlaybackTest : AppTest() {
         for (number in 2..3) {
             site.requests.clear()
             await("the next button") { control("exo_next") }.click()
-            await(view("title").text("Film-2 part $number"))
+            await(view("title").text("Film 2 · Episode $number"))
             assertPlays("Film-2", number)
         }
         // There is none after the last.
@@ -66,7 +66,7 @@ class PlaybackTest : AppTest() {
         assertFalse(device.hasObject(view("exo_next")))
         // Closing the player leads to the page of the episode that it showed last.
         leavePlayer()
-        await(view("video_title").text("Film-2 part 3"))
+        await(view("video_title").text("Film 2 · Episode 3"))
         for (number in 1..3) await(By.desc(text(R.string.watched_episode, "Episode $number")))
     }
 
@@ -76,12 +76,12 @@ class PlaybackTest : AppTest() {
         assertPlays("Film-1", 1)
         site.requests.clear()
         await("the end of the time bar") { control("exo_progress") }.visibleBounds.let { device.click(it.right - 2, it.centerY()) }
-        await(view("title").text("Film-1 part 2"))
+        await(view("title").text("Film 1 · Episode 2"))
         assertAdvances()
         assertTrue(site.requests.any { it.isFromApp && it.path == site.mediaPath("Film-1", 2) })
         // Android may restart the screen, which must stay with this episode.
         recreateActivity()
-        await(view("title").text("Film-1 part 2"))
+        await(view("title").text("Film 1 · Episode 2"))
         assertAdvances()
     }
 
@@ -97,8 +97,13 @@ class PlaybackTest : AppTest() {
             await("the stream of episode $number") {
                 true.takeIf { site.requests.any { it.isFromApp && it.path == site.mediaPath("one-page", number) } }
             }
+            // The page goes on calling itself by the first episode.
+            await(view("title").text("One page · Episode $number"))
             assertPlays("one-page", number)
         }
+        leavePlayer()
+        await(view("video_title").text("One page · Episode 3"))
+        await("only the last episode to be selected") { true.takeIf { (1..3).filter { device.findObject(episode(it)).isSelected } == listOf(3) } }
     }
 
     @Test
@@ -128,9 +133,9 @@ class PlaybackTest : AppTest() {
         assertPlays("Slow-1", 1)
         await("the next button") { control("exo_next") }.click()
         await(view("waiting"))
-        await(view("title").text("Episode 2"))
+        await(view("title").text("Slow 1 · Episode 2"))
         tap(view("close"))
-        await(view("video_title").text("Slow-1 part 2"))
+        await(view("video_title").text("Slow 1 · Episode 2"))
         // Its stream comes after 5 seconds, when the player must not open by itself any more.
         val end = SystemClock.uptimeMillis() + 7_000
         while (SystemClock.uptimeMillis() < end) {
@@ -178,7 +183,7 @@ class PlaybackTest : AppTest() {
         chooseCategory("Bad")
         tap(card("Gone 1"))
         await(view("failure_text"))
-        await(view("title").text("Gone-1 part 1"))
+        await(view("title").text("Gone 1 · Episode 1"))
         val before = site.requests.count { it.isFromApp && it.path == "/missing/2.mp4" }
         tap(view("failure_retry"))
         await("the stream to be asked for again") {
