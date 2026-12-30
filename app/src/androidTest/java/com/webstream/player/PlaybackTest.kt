@@ -152,8 +152,14 @@ class PlaybackTest : AppTest() {
     fun filmOfVueSitePlaysFromItsPlayerPage() {
         start(BrowserActivity.intent(context, site.url + "vue/"))
         tap(card("Vue-2"))
+        assertPlays("Vue-2", episode = 1)
+        leavePlayer()
+        // Back on the film's own page, it plays when asked to, not by itself.
+        device.pressBack()
         await(card("Other-1"))
         await(view("video_title").text("Vue-2"))
+        SystemClock.sleep(3_000)
+        assertFalse(device.hasObject(view("player")))
         tap(view("play_video"))
         assertPlays("Vue-2", episode = 1)
         leavePlayer()
@@ -161,6 +167,16 @@ class PlaybackTest : AppTest() {
         await(card("Other-1"))
         device.pressBack()
         await(watchedCard("Vue-2"))
+    }
+
+    @Test
+    fun filmListedAsItsOnlyEpisodePlays() {
+        for (number in 1..2) {
+            start(BrowserActivity.intent(context, site.url + "singles"))
+            tap(card("Single $number"))
+            assertPlays("Single-$number", 1)
+            leavePlayer()
+        }
     }
 
     @Test

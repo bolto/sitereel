@@ -242,6 +242,16 @@ async function tests({ run, open }) {
       assert.strictEqual(await play('<h1>Films</h1>' + card(1) + card(2) + card(3)), null);
       assert.strictEqual(await play('<h1>Film</h1><p>Play a part</p><video style="width:320px;height:180px"></video><button>Play</button>'), null);
     },
+    'film listed as its only episode': async () => {
+      const play = async body => { await page('<h1>Film</h1>' + body); return JSON.parse(await run(`${tools}.page()`)).play; };
+      assert.ok((await play('<div class="playlist"><a href="/player/1">第1集</a></div>')).url.endsWith('/player/1'));
+      const scripted = await play('<div><h3>选集</h3><ul><li onclick="window.hit=1"><span>第01集</span></li></ul></div>');
+      assert.strictEqual(scripted.scripted, true);
+      assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify(scripted.url)})`), true);
+      assert.strictEqual(await run('window.hit'), 1);
+      assert.strictEqual(await play('<div class="info">Latest: <span>第12集</span></div>'), null);
+      assert.strictEqual(await play('<div class="episodes"><video style="width:320px;height:180px"></video><a href="/player/1">第1集</a></div>'), null);
+    },
     'page without menu or search': async () => {
       await page('<main><input type="password" name="q"><p>Hi</p></main>');
       assert.deepStrictEqual(await menu(), []);

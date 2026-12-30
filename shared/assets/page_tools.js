@@ -309,6 +309,7 @@
   var PAGER = /(^|[-_\s])(pagination|pager|paging|paginator|page-?(nav|list|numbers?))([-_\s]|$)/i;
   var EPISODE = /^(第\s*\d+\s*[集话話回期]\s*(完|完结|完結|大结局|大結局)?|\d{1,3}|(ep|episode|e)\.?\s*\d+)$/i;
   var EPISODES_WORD = /选集|選集|剧集|劇集|episode/i;
+  var EPISODE_LIST = /选集|選集|剧集|劇集|播放(列表|源|线路)|播放(清單|來源|線路)|episodes|play-?list/i;
   var CURRENT = /(^|[-_\s])(active|current|selected|cur|on)([-_\s]|$)/i;
   var PLAY_WORD = /^(play|watch)( (now|video|film|movie|trailer|online))?$|^(立即|马上|馬上|在线|在線|線上)?(播放|观看|觀看)$/i;
   var NOT_A_TITLE = /^([\d:.\s%]+|png|jpe?g|gif|webp|svg|image|img|pic|picture|poster|cover|thumbnail|图片|圖片|封面)$/i;
@@ -540,8 +541,7 @@
    * the cards of other videos do not count, nor do any that are repeated, as in a list.
    */
   function playControl(cards) {
-    var heading = all('h1')[0];
-    var others = cards.map(function (card) { return card.root; }).filter(function (root) { return !heading || !root.contains(heading); });
+    var others = otherVideos(cards);
     var found = all('a, button, [role="button"], div, span', document.body).filter(function (element) {
       if (element.childElementCount > 3 || element.textContent.length > 40 || !isBig(element, 16, 16)) return false;
       var says = [element.textContent, element.getAttribute('aria-label'), element.getAttribute('title')].some(function (text) {
@@ -549,18 +549,52 @@
       });
       return says && !isInFrame(element) && !others.some(function (root) { return root.contains(element); });
     });
-    // The innermost of those within each other. A click on it reaches the rest.
-    found = found.filter(function (element) {
+    found = innermost(found);
+    return found.length && found.length <= 2 ? leadsOn(found[0]) : null;
+  }
+
+  /**
+   * Some pages of a single film list it as the only episode, rather than have a button that says "play". One that
+   * nothing nearby calls a list of episodes may be no more than a note, such as which one came out last.
+   */
+  function onlyEpisode(cards) {
+    var others = otherVideos(cards);
+    var found = innermost(all('a, button, [role="button"], li, div, span', document.body).filter(function (element) {
+      var title = clean(element.textContent);
+      if (!EPISODE.test(title) || /^\d+$/.test(title) || !isBig(element, 16, 16) || isInFrame(element)) return false;
+      if (others.some(function (root) { return root.contains(element); })) return false;
+      for (var level = 0, one = parentElementOf(element); one && level < 3; level++, one = parentElementOf(one)) {
+        if (/^(BODY|MAIN)$/.test(one.tagName)) return false;
+        var text = clean(one.textContent);
+        if (EPISODE_LIST.test(classOf(one) + ' ' + one.id)) return true;
+        if (text.length <= 200 && EPISODE_LIST.test(text.split(title).join(' '))) return true;
+      }
+      return false;
+    }));
+    return found.length === 1 ? leadsOn(found[0]) : null;
+  }
+
+  function otherVideos(cards) {
+    var heading = all('h1')[0];
+    return cards.map(function (card) { return card.root; }).filter(function (root) { return !heading || !root.contains(heading); });
+  }
+
+  /** Of elements within each other. A click on the innermost reaches the rest. */
+  function innermost(found) {
+    return found.filter(function (element) {
       return !found.some(function (other) { return other !== element && element.contains(other); });
     });
-    if (!found.length || found.length > 2) return null;
-    var link = found[0].closest('a[href]');
+  }
+
+  /** Where an element leads, or null if that is nowhere else. */
+  function leadsOn(element) {
+    var link = element.closest('a[href]');
     var url = link && addressOf(link);
     if (url === undefined || (url && url.split('#')[0] === location.href.split('#')[0])) return null;
     if (url) return { title: clean(titleOf(link)), url: url, scripted: false };
     var key = location.href.split('#')[0] + '#play';
-    window.__pageToolsCards[key] = found[0]; // Which videos() has made, for this address.
-    return { title: clean(found[0].textContent), url: key, scripted: true };
+    window.__pageToolsCards[key] = element; // Which videos() has made, for this address.
+    return { title: clean(element.textContent), url: key, scripted: true };
   }
 
   function nextPage() {
@@ -645,7 +679,7 @@
     var hasPlayer = players().length > 0;
     var next = nextPage();
     return JSON.stringify({
-      play: hasPlayer || listed.length ? null : playControl(cardsFound),
+      play: hasPlayer || listed.length ? null : playControl(cardsFound) || onlyEpisode(cardsFound),
       url: location.href, title: pageTitle(), videos: cards,
       episodes: listed.map(function (one) { return { title: one.title, url: one.url, scripted: !!one.scripted }; }),
       episode: listed.filter(function (one) { return one.current; }).map(function (one) { return one.title; })[0] || null, next: next, pages: next || !cards.length ? [] : listPages(), hasPlayer: hasPlayer, media: media,

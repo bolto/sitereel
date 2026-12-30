@@ -86,6 +86,9 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private var watched = WatchHistory()
     private var askedPageToPlay = false
 
+    /** Whether the app itself went on from the video's page to the one with its player. It does so only once. */
+    private var hasGoneOn = false
+
     /** The episode after the one in the player, and whether it is being found while the player is in front. */
     private var nextEpisode: PageLink? = null
     private var goingOn = false
@@ -336,6 +339,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     private fun openVideo(link: PageLink, isEpisode: Boolean = link in page?.episodes.orEmpty()) {
         val before = video
+        hasGoneOn = false
         leftStreams = if (isEpisode && link == playingEpisode()) emptySet() else streams.keys.toSet()
         leftAt = SystemClock.uptimeMillis()
         hasLoaded = false
@@ -534,6 +538,15 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
                 .forEach { streams[it.url] = it }
         }
         if (streams.isEmpty()) streams.putAll(doubtful.filterKeys { !isLeftStream(it) })
+        val play = read.play
+        if (playWhenFound && play != null && !hasGoneOn && !read.hasPlayer && !read.isSeries && streams.isEmpty() &&
+            !TRAILER.containsMatchIn(play.title) && parser.isLoaded && now - changedAt >= GO_ON_MS
+        ) {
+            // A single video leaves nothing to choose on its page.
+            openPlayerPage(play)
+            hasGoneOn = true
+            return
+        }
         if (!read.hasPlayer || !playWhenFound) return
         if (streams.isNotEmpty()) {
             playWhenFound = false
@@ -576,7 +589,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
             title = when {
                 isSeries -> page?.title?.ifEmpty { null } ?: link?.title.orEmpty()
                 hasPlayer || page == null -> playingTitle()
-                else -> link?.title.orEmpty()
+                else -> link?.title ?: page?.title.orEmpty()
             },
             image = link?.image,
             tried = (askedPageToPlay && !isSeries) || hasNone,
@@ -1087,6 +1100,9 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         private const val SCROLL_MS = 700L
         private const val LEFT_PAGE_MS = 3000L
         private const val NO_CHANGE_MS = 5000L
+        /** How long the page of a video has to stay the same, as episodes or a player may still come. */
+        private const val GO_ON_MS = 1000L
+        private val TRAILER = Regex("trailer|预告|預告", RegexOption.IGNORE_CASE)
         private const val LEFT_STREAM_MS = 15_000L
         private const val READS_BEFORE_MENU = 6
         private const val MENU_KEPT_MS = 24 * 60 * 60 * 1000L
