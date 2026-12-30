@@ -204,6 +204,11 @@ class TestSite : AutoCloseable {
                     <div>${(1..EPISODES).joinToString(" ") { """<a href="/retry/$it">Episode $it</a>""" }}</div>
                     <script>${retrying("retry", "$number")}</script>""")
             }
+            // Films listed as the only episode, on a page without a player: by link, and by script.
+            "singles" -> html("Singles", cards("Single", 1..2).replace("/watch/", "/single/"))
+            "single" -> html(parts[1], "<h1>${parts[1]}</h1><div class=\"playlist\">" +
+                (if (parts[1].endsWith("1")) "<a href=\"/watch/${parts[1]}/1\">Episode 1</a>"
+                else "<span class=\"clickable\" onclick=\"location.href = '/watch/${parts[1]}/1'\">Episode 1</span>") + "</div>")
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
             "picture" -> Response(200, "image/png", picture(parts[1]))

@@ -17,10 +17,20 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:accessibilityHeading="true"
-            android:padding="@dimen/screen_margin"
+            android:paddingHorizontal="@dimen/screen_margin"
+            android:paddingTop="@dimen/screen_margin"
             android:text="@string/app_name"
             android:textAppearance="?attr/textAppearanceHeadlineSmall"
             tools:targetApi="28" />
+
+        <TextView
+            android:id="@+id/version"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/screen_margin"
+            android:paddingBottom="@dimen/screen_margin"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <ListView
             android:id="@+id/sites"

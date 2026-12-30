@@ -23,6 +23,12 @@ class SitesTest : AppTest() {
     }
 
     @Test
+    fun showsTheVersion() {
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName!!
+        await(view("version").text(text(R.string.version, version)))
+    }
+
+    @Test
     fun addedSiteIsKeptOpensAndCanBeRemoved() {
         tap(view("add"))
         type(view("address"), site.url)

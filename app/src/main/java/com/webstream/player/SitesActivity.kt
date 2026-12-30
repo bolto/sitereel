@@ -34,6 +34,8 @@ class SitesActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_sites)
+        findViewById<TextView>(R.id.version).text =
+            getString(R.string.version, packageManager.getPackageInfo(packageName, 0).versionName)
         storage = SiteStorage(this)
         registry = storage.load()
 

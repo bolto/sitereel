@@ -30,7 +30,8 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
   Where a site's page for phones leaves entries out, the menu is read from its page for computers. It is kept
   for a day, so it is there at once next time.
 - **A film may have its player on another page.** Its own page then shows a play button, which presses that of the
-  website and goes on to the player. The button is known by its name, such as "Play", "Watch now" or "立即播放".
+  website and goes on to the player. The button is known by its name, such as "Play", "Watch now" or "立即播放", or is
+  the only entry in a list of episodes. A film opened from a list goes on to its player by itself.
 - **Long lists** go on by themselves where the next page has an address. Where a website has page buttons that work by
   script, the same buttons are below the videos.
 - **Refresh,** the round arrow at the top, loads the page again, or asks once more for one that does not come.
