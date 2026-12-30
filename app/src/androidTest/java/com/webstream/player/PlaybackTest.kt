@@ -102,6 +102,26 @@ class PlaybackTest : AppTest() {
     }
 
     @Test
+    fun nextButtonNeverPlaysTheSameStreamAgainInPlace() = assertNextIsAnother("retry-in-place", "retry-in-place")
+
+    @Test
+    fun nextButtonNeverPlaysTheSameStreamAgainOnAnotherPage() = assertNextIsAnother("retry/1", "retry")
+
+    private fun assertNextIsAnother(path: String, video: String) {
+        start(BrowserActivity.intent(context, site.url + path))
+        tap(episode(1))
+        assertAdvances()
+        for (number in 2..3) {
+            site.requests.clear()
+            await("the next button") { control("exo_next") }.click()
+            fun played() = site.requests.filter { it.isFromApp && it.path.startsWith("/media/") }.map { it.path.substringBefore('?') }
+            await("a stream after the next button") { played().firstOrNull() }
+            assertAdvances()
+            assertEquals(setOf(site.mediaPath(video, number)), played().toSet())
+        }
+    }
+
+    @Test
     fun staysClosedIfLeftBeforeTheNextEpisodeIsFound() {
         chooseCategory("Bad")
         tap(card("Slow 1"))
