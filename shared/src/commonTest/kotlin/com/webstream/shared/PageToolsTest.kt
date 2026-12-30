@@ -31,6 +31,22 @@ class PageToolsTest {
     }
 
     @Test
+    fun findsTheNextEpisode() {
+        fun links(source: String, vararg numbers: Int) = numbers.map { PageLink("第${it}集", "https://x.com/$source/$it") }
+        fun check(episodes: List<PageLink>, vararg expected: Pair<PageLink, PageLink?>) = expected.forEach { (current, next) ->
+            assertEquals(next, PageContent("https://x.com/", "X", episodes = episodes).episodeAfter(current), current.url)
+        }
+        val a = links("a", 1, 2, 10)
+        val b = links("b", 1, 2, 10)
+        check(a + b, a[0] to a[1], a[1] to a[2], a[2] to null, b[0] to b[1], b[2] to null)
+        // The latest first.
+        check(a.reversed() + b.reversed(), a[0] to a[1], a[2] to null, b[0] to b[1], b[2] to null)
+        // The open one is not a link, or has no number.
+        check(listOf(a[0], a[2]), a[1] to a[2], PageLink("X", "https://x.com/") to null)
+        check(emptyList(), a[0] to null)
+    }
+
+    @Test
     fun quotesTextSafely() {
         assertEquals("""TOOLS.search("a\"); alert(\"\\", null)""", tools.searchScript("a\"); alert(\"\\", null))
         assertEquals("TOOLS.menu(null)", tools.menuScript(null))

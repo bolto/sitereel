@@ -525,7 +525,13 @@
       if (!url || seen[url] || !EPISODE.test(clean(link.textContent)) || isInFrame(link)) return false;
       if (isInPagination(link)) return false;
       return (seen[url] = true);
-    }).map(function (link) { return { title: clean(link.textContent), url: addressOf(link) }; });
+    }).map(function (link) {
+      var parent = link.parentElement;
+      var marked = CURRENT.test(classOf(link)) || (all('a', parent).length === 1 && CURRENT.test(classOf(parent)));
+      return { title: clean(link.textContent), url: addressOf(link), current: marked };
+    });
+    // Marks that several have say something else.
+    if (found.filter(function (one) { return one.current; }).length > 1) found.forEach(function (one) { one.current = false; });
     return found.length > 1 ? found.slice(0, MAX_EPISODES) : plainEpisodes();
   }
 

@@ -39,6 +39,8 @@ data class ListPage(
     val current: Boolean = false,
 )
 
+private val NUMBER = Regex("[0-9]+")
+
 /** What a web page offers, for showing it natively. */
 @Serializable
 data class PageContent(
@@ -46,7 +48,7 @@ data class PageContent(
     val title: String,
     val videos: List<PageLink> = emptyList(),
     val episodes: List<PageLink> = emptyList(),
-    /** The title of the episode that is open, if the page marks one that has no address. */
+    /** The title of the episode that is open, if the page marks it. */
     val episode: String? = null,
     /** The following page of the same list, if there is one. */
     val next: String? = null,
@@ -63,6 +65,20 @@ data class PageContent(
 ) {
     /** Whether the page is that of a series. Mere numbers could also be the pages of a list. */
     val isSeries get() = episodes.any { episode -> !episode.title.all(Char::isDigit) }
+
+    /**
+     * The episode to play after [current], or null if that is the last. Goes by their numbers, as some sites
+     * list the latest first, or list all episodes once more for each source.
+     */
+    fun episodeAfter(current: PageLink): PageLink? {
+        val number = numberOf(current) ?: return null
+        val index = episodes.indexOfFirst { it.url == current.url }
+        // Some pages show the open episode as mere text, so that it is not among the links.
+        val near = if (index < 0) episodes else listOfNotNull(episodes.getOrNull(index + 1), episodes.getOrNull(index - 1))
+        return near.filter { (numberOf(it) ?: 0) > number }.minByOrNull { numberOf(it) ?: 0 }
+    }
+
+    private fun numberOf(episode: PageLink): Int? = NUMBER.find(episode.title)?.value?.toIntOrNull()
 }
 
 /**
