@@ -186,6 +186,24 @@ class TestSite : AutoCloseable {
                     setTimeout(function () { document.querySelector('video').src = '/media/one-page/' + number + '.mp4'; }, delay);
                   }
                 </script>""")
+            // Their player keeps asking for its stream, each time at a new address. The next episode takes longer:
+            // the first site changes to it in place, the second loads another page.
+            "retry-in-place" -> html("Retry", """
+                <video></video>
+                <div class="episodes">${(1..EPISODES).joinToString("") { "<span class=\"clickable\" onclick=\"show($it)\">Episode $it</span>" }}</div>
+                <script>
+                  var now = 0;
+                  function show(number) { setTimeout(function () { now = number; }, now ? 7000 : 0); }
+                  ${retrying("retry-in-place", "now")}
+                </script>""")
+            "retry" -> {
+                val number = parts[1].toInt()
+                if (number > 1) Thread.sleep(3000)
+                html("Retry $number", """
+                    <video></video>
+                    <div>${(1..EPISODES).joinToString(" ") { """<a href="/retry/$it">Episode $it</a>""" }}</div>
+                    <script>${retrying("retry", "$number")}</script>""")
+            }
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
             "picture" -> Response(200, "image/png", picture(parts[1]))
@@ -329,6 +347,9 @@ class TestSite : AutoCloseable {
         """,
     )
 
+    private fun retrying(video: String, number: String) =
+        "setInterval(function () { if ($number) fetch('/media/$video/' + $number + '.mp4?token=' + Date.now()); }, 200);"
+
     private fun isAllowed(pages: List<String>, headers: Map<String, String>): Boolean {
         val cookies = headers["cookie"].orEmpty().split(';').map(String::trim)
         return headers["referer"] in pages && "session=$session" in cookies
@@ -343,7 +364,7 @@ class TestSite : AutoCloseable {
 
     /** Refused unless asked for by the page of the same episode, with the site's cookie. */
     private fun media(video: String, episode: String, headers: Map<String, String>): Response {
-        val pages = listOfNotNull("${url}watch/$video/$episode", "${url}watch/$video".takeIf { episode == "1" }, "${url}vue/play/$video", "${url}$video")
+        val pages = listOfNotNull("${url}watch/$video/$episode", "${url}watch/$video".takeIf { episode == "1" }, "${url}vue/play/$video", "${url}$video", "${url}retry/$episode")
         if (!isAllowed(pages, headers)) return Response(403)
         val range = Regex("bytes=(\\d+)-(\\d*)").find(headers["range"].orEmpty())
             ?: return Response(200, "video/mp4", clip, mapOf("Accept-Ranges" to "bytes"))
