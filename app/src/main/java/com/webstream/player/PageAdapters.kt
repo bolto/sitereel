@@ -16,6 +16,7 @@ import com.google.android.material.R as MaterialR
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
+import com.webstream.shared.ListPage
 import com.webstream.shared.PageLink
 
 class ViewHolder(view: View) : RecyclerView.ViewHolder(view)
@@ -221,6 +222,40 @@ class WatchAdapter(
 
     private companion object {
         const val RANGE = 30
+    }
+}
+
+/** The pages of a list, below its videos. Shows nothing while there are none. */
+class PagesAdapter(private val onChosen: (ListPage) -> Unit) : RecyclerView.Adapter<ViewHolder>() {
+
+    var pages: List<ListPage> = emptyList()
+        set(value) {
+            val old = field
+            if (old == value) return
+            field = value
+            when {
+                old.isEmpty() -> notifyItemInserted(0)
+                value.isEmpty() -> notifyItemRemoved(0)
+                else -> notifyItemChanged(0, Unit)
+            }
+        }
+
+    override fun getItemCount() = if (pages.isEmpty()) 0 else 1
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = ViewHolder(parent.inflate(R.layout.item_pages))
+
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.itemView.findViewById<ChipGroup>(R.id.pages).apply {
+            showChips(pages, { if (it.step < 0) "‹" else if (it.step > 0) "›" else it.title }, onChosen)
+            selectChip(pages.indexOfFirst { it.current })
+            children.zip(pages.asSequence()).forEach { (chip, page) ->
+                chip.contentDescription = when {
+                    page.step < 0 -> context.getString(R.string.previous_page)
+                    page.step > 0 -> context.getString(R.string.next_page)
+                    else -> null
+                }
+            }
+        }
     }
 }
 

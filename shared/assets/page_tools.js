@@ -305,6 +305,8 @@
 
   var PICTURES = 'img, video, [data-original], [data-src], [data-bg], [style*="background"]';
   var NEXT_PAGE = /^(next|next page|older posts|下一页|下一頁|下页|下頁|后一页|後一頁|次へ|›|»|>|>>)$/i;
+  var PREVIOUS_PAGE = /^(prev|previous|previous page|newer posts|上一页|上一頁|上页|上頁|前一页|前一頁|前へ|‹|«|<|<<)$/i;
+  var PAGER = /(^|[-_\s])(pagination|pager|paging|paginator|page-?(nav|list|numbers?))([-_\s]|$)/i;
   var EPISODE = /^(第\s*\d+\s*[集话話回期]\s*(完|完结|完結|大结局|大結局)?|\d{1,3}|(ep|episode|e)\.?\s*\d+)$/i;
   var EPISODES_WORD = /选集|選集|剧集|劇集|episode/i;
   var CURRENT = /(^|[-_\s])(active|current|selected|cur|on)([-_\s]|$)/i;
@@ -565,6 +567,49 @@
     return url && url.split('#')[0] !== location.href.split('#')[0] ? url : null;
   }
 
+  /**
+   * The buttons for the pages of a list, where they work by script. Empty for a list whose next page has an
+   * address, which nextPage() gives.
+   */
+  function listPages() {
+    var pagers = all('*', document.body).filter(function (element) {
+      return PAGER.test(classOf(element) + ' ' + element.id) && isBig(element, 60, 10);
+    });
+    var pager = pagers.filter(function (element) {
+      return !pagers.some(function (other) { return other !== element && other.contains(element); });
+    }).pop();
+    if (!pager) return [];
+    function says(element, words, part) {
+      return part.test(classOf(element)) || [element.textContent, element.getAttribute('aria-label'), element.title]
+        .some(function (text) { return words.test(clean(text)); });
+    }
+    function isOff(element) {
+      return element.disabled || element.getAttribute('aria-disabled') === 'true' || /disabled/i.test(classOf(element));
+    }
+    var here = location.href.split('#')[0];
+    var found = all('a, button, li, span, div', pager).map(function (element) {
+      if (!isBig(element, 8, 8) || element.textContent.trim().length > 12) return null;
+      var text = clean(element.textContent);
+      var step = says(element, PREVIOUS_PAGE, /(^|[-_\s])prev(ious)?([-_\s]|$)/i) ? -1 : says(element, NEXT_PAGE, /(^|[-_\s])next([-_\s]|$)/i) ? 1 : 0;
+      if (!step && !/^(\d+|…|\.{2,3})$/.test(text)) return null;
+      return { element: element, title: step ? '' : text.replace(/^\.+$/, '…'), step: step };
+    }).filter(Boolean);
+    // The outermost of an item's parts, unless that holds several items.
+    found = found.filter(function (one) {
+      return !found.some(function (other) { return other !== one && other.element.contains(one.element); });
+    });
+    if (found.filter(function (one) { return /\d/.test(one.title); }).length < 2) return [];
+    return found.filter(function (one) { return !(one.step && isOff(one.element)); }).map(function (one, index) {
+      var target = one.element;
+      while (target.childElementCount === 1 && /^(A|BUTTON)$/.test(target.firstElementChild.tagName)) target = target.firstElementChild;
+      var url = here + '#page=' + index;
+      window.__pageToolsCards[url] = target; // Which videos() has made, for this address.
+      var current = !one.step && (CURRENT.test(classOf(one.element)) || CURRENT.test(classOf(target)) ||
+        !!one.element.getAttribute('aria-current') || !!target.getAttribute('aria-current'));
+      return { title: one.title, url: url, step: one.step, current: current };
+    });
+  }
+
   function players() {
     return all('video, iframe').filter(function (element) { return isBig(element, 240, 130); });
   }
@@ -592,11 +637,12 @@
       if (url && media.indexOf(url) < 0) media.push(url);
     });
     var hasPlayer = players().length > 0;
+    var next = nextPage();
     return JSON.stringify({
       play: hasPlayer || listed.length ? null : playControl(cardsFound),
       url: location.href, title: pageTitle(), videos: cards,
       episodes: listed.map(function (one) { return { title: one.title, url: one.url, scripted: !!one.scripted }; }),
-      episode: listed.filter(function (one) { return one.current; }).map(function (one) { return one.title; })[0] || null, next: nextPage(), hasPlayer: hasPlayer, media: media,
+      episode: listed.filter(function (one) { return one.current; }).map(function (one) { return one.title; })[0] || null, next: next, pages: next || !cards.length ? [] : listPages(), hasPlayer: hasPlayer, media: media,
       size: document.getElementsByTagName('*').length
     });
   }

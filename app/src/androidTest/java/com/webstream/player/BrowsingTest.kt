@@ -2,6 +2,7 @@ package com.webstream.player
 
 import android.os.SystemClock
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,6 +83,29 @@ class BrowsingTest : AppTest() {
         chooseCategory("Other")
         await(card("Other 1"))
         awaitGone(card("New 1"))
+    }
+
+    @Test
+    fun opensThePagesOfListThatHaveNoAddress() {
+        start(BrowserActivity.intent(context, site.url + "pages"))
+        await(card("Part-1-1"))
+        choosePage(By.text("2"))
+        await(card("Part-2-1"))
+        awaitGone(card("Part-1-1"))
+        choosePage(By.desc(text(R.string.next_page)))
+        await(card("Part-3-1"))
+        // The last page has no next one.
+        scrollTo(By.text("3").hasAncestor(view("pages")), Direction.DOWN)
+        assertFalse(device.hasObject(By.desc(text(R.string.next_page))))
+        choosePage(By.desc(text(R.string.previous_page)))
+        tap(card("Part-2-2"))
+        await(view("video_title").text("Part-2-2 part 1"))
+    }
+
+    private fun choosePage(button: BySelector) {
+        val page = button.hasAncestor(view("pages"))
+        scrollTo(page, Direction.DOWN)
+        tap(page)
     }
 
     @Test
