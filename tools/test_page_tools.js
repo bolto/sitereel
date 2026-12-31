@@ -234,11 +234,27 @@ async function tests({ run, open }) {
       await run('document.title = "兰香 - 完结 | 影院 | 在线观看"');
       assert.strictEqual((await read()).title, '兰香 - 完结');
     },
+    'advert in a frame without an address is not a player': async () => {
+      const frame = async (attributes, body) => {
+        await page(`<h1>Film</h1><iframe ${attributes} style="width:400px;height:214px"></iframe><div><h3>选集</h3><div onclick="window.hit=1">立即播放</div></div>`);
+        if (body) await run(`document.querySelector('iframe').contentDocument.body.innerHTML = ${JSON.stringify(body)}; 0`);
+        return read();
+      };
+      const advert = await frame('', '<a href="https://ads.example/"><img src="/ad.gif"></a>');
+      assert.deepStrictEqual([advert.hasPlayer, advert.play && advert.play.title], [false, '立即播放']);
+      assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify(advert.play.url)})`), true);
+      assert.strictEqual(await run('window.hit'), 1);
+      assert.strictEqual((await frame('', '<video></video>')).hasPlayer, true);
+      assert.strictEqual((await frame('src="/embed/1"')).hasPlayer, true);
+    },
     'button that leads to the player': async () => {
       const play = async body => { await page(body); return JSON.parse(await run(`${tools}.page()`)).play; };
       const card = n => `<div style="cursor:pointer"><img src="/p${n}.png" width="160" height="90" style="cursor:pointer"><h3>Film ${n}</h3><button>Play</button></div>`;
       assert.strictEqual((await play('<h1>Film</h1><button>▶ Play</button>' + card(1) + card(2) + card(3))).scripted, true);
       assert.ok((await play('<h1>Film</h1><a href="/player/1"><span>立即播放</span></a>')).url.endsWith('/player/1'));
+      for (const label of ['高清播放', '蓝光播放', '1080P播放', '國語播放']) assert.strictEqual((await play(`<h1>Film</h1><div>${label}</div>`)).title, label);
+      assert.strictEqual((await play('<h1>Film</h1><div>粤语播放</div><div>国语播放</div>')).title, '粤语播放');
+      for (const label of ['自动播放', '正在播放', '播放记录']) assert.strictEqual(await play(`<h1>Film</h1><div>${label}</div>`), null);
       assert.strictEqual(await play('<h1>Films</h1>' + card(1) + card(2) + card(3)), null);
       assert.strictEqual(await play('<h1>Film</h1><p>Play a part</p><video style="width:320px;height:180px"></video><button>Play</button>'), null);
     },
