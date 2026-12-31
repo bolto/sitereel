@@ -311,7 +311,8 @@
   var EPISODES_WORD = /选集|選集|剧集|劇集|episode/i;
   var EPISODE_LIST = /选集|選集|剧集|劇集|播放(列表|源|线路)|播放(清單|來源|線路)|episodes|play-?list/i;
   var CURRENT = /(^|[-_\s])(active|current|selected|cur|on)([-_\s]|$)/i;
-  var PLAY_WORD = /^(play|watch)( (now|video|film|movie|trailer|online))?$|^(立即|马上|馬上|在线|在線|線上)?(播放|观看|觀看)$/i;
+  /** Chinese ones may name the quality or the language, but "autoplay" and "now playing" are no such buttons. */
+  var PLAY_WORD = /^(play|watch)( (now|video|film|movie|trailer|online))?$|^(立即|马上|馬上|在线|在線|線上|高清|超清|标清|標清|蓝光|藍光|正片|HD|BD|4K|\d{3,4}P|国语|國語|粤语|粵語|英语|英語|原声|原聲|中字)?(播放|观看|觀看)$/i;
   var NOT_A_TITLE = /^([\d:.\s%]+|png|jpe?g|gif|webp|svg|image|img|pic|picture|poster|cover|thumbnail|图片|圖片|封面)$/i;
   var MAX_VIDEOS = 300;
   var MAX_EPISODES = 2000;
@@ -651,7 +652,19 @@
   }
 
   function players() {
-    return all('video, iframe').filter(function (element) { return isBig(element, 240, 130); });
+    return all('video, iframe').filter(function (element) {
+      return isBig(element, 240, 130) && (element.tagName === 'VIDEO' || framesPlayer(element));
+    });
+  }
+
+  /** Whether a frame may be a player. Scripts of adverts write theirs into frames without an address. */
+  function framesPlayer(frame) {
+    if (/^https?:/.test(frame.src)) return true;
+    try {
+      return !!frame.contentDocument.querySelector('video');
+    } catch (_) {
+      return false;
+    }
   }
 
   /** The main heading, without the controls or site name that often follow it. */
