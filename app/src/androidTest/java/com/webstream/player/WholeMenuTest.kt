@@ -16,39 +16,40 @@ class WholeMenuTest : AppTest() {
     @Test
     fun showsTheMenuOfThePageForComputers() {
         chooseCategory("Shows")
-        await(subcategory("War"))
-        tap(subcategory("Drama"))
+        awaitInDropdown("subcategories", "War")
+        chooseSubcategory("Drama")
         // The genre of shows, not the one of films with the same name.
         await(card("Shows-Drama 1"))
         chooseCategory("Films")
-        await(subcategory("Comedy"))
-        tap(subcategory("Drama"))
+        awaitInDropdown("subcategories", "Comedy")
+        chooseSubcategory("Drama")
         await(card("Films-Drama 1"))
-        awaitGone(subcategory("War"))
+        await(view("categories").text("Films"))
+        await(view("subcategories").text("Drama"))
     }
 
     @Test
     fun remembersTheMenu() {
-        await(category("Shows"))
+        awaitInDropdown("categories", "Shows")
         device.pressBack()
         site.requests.clear()
         openSite("phone")
-        await(category("Shows"))
+        awaitInDropdown("categories", "Shows")
         assertEquals(1, site.requests.count { it.path == "/phone" })
     }
 
     /** A phone is sent home from this category's address, but the home page's own menu leads to it. */
     @Test
     fun clicksInThePageWhatPhonesAreSentAwayFrom() {
-        await(category("Hot"))
+        awaitInDropdown("categories", "Hot")
         chooseCategory("Hot")
-        tap(subcategory("Ranking"))
+        chooseSubcategory("Ranking")
         await(card("Ranked 1"))
     }
 
     @Test
     fun showsTheFirstEntryOfHeadingThatLeadsNowhere() {
-        await(category("Hot"))
+        awaitInDropdown("categories", "Hot")
         chooseCategory("Hot")
         await(card("Ranked 1"))
         awaitGone(card("Film 1"))
@@ -57,9 +58,9 @@ class WholeMenuTest : AppTest() {
     /** This category's address only works within the site, whose page for phones has a shorter name for it. */
     @Test
     fun usesTheClosestEntryOfThePageWhereTheAddressGivesNothing() {
-        await(category("Hot"))
+        awaitInDropdown("categories", "Hot")
         chooseCategory("Hot")
-        tap(subcategory("Best Films"))
+        chooseSubcategory("Best Films")
         await(card("Films 1"))
     }
 
@@ -82,7 +83,7 @@ class WholeMenuTest : AppTest() {
     @Test
     fun copiesAddresses() {
         chooseCategory("Shows")
-        tap(subcategory("Drama"))
+        chooseSubcategory("Drama")
         await(card("Shows-Drama 1"))
         tap(view("address_area"))
         assertEquals("${site.url}category/Shows-Drama", clipboard())

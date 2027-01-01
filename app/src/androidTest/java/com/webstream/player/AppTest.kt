@@ -111,10 +111,8 @@ abstract class AppTest {
     protected fun view(id: String): BySelector = By.res(context.packageName, id)
     protected fun card(title: String): BySelector = view("name").text(title)
     protected fun watchedCard(title: String): BySelector = card(title).hasParent(By.hasDescendant(view("watched")))
-    protected fun category(title: String): BySelector = By.text(title).hasAncestor(view("categories"))
-    protected fun subcategory(title: String): BySelector = By.text(title).hasAncestor(view("subcategories"))
     protected fun episode(number: Int): BySelector = By.text("Episode $number").hasAncestor(view("episodes"))
-    protected fun menuOption(title: String): BySelector = By.res("android", "title").text(title)
+    protected fun menuOption(title: String): BySelector = view("title").text(title)
     protected fun dialogItem(title: String): BySelector = By.res("android", "text1").text(title)
     protected val confirmButton: BySelector = By.res("android", "button1")
 
@@ -157,16 +155,33 @@ abstract class AppTest {
         }
     }
 
-    /** Scrolls the row of categories as far as needed. */
-    protected fun chooseCategory(title: String) {
-        await("the category $title") {
-            device.findObject(category(title)) ?: null.also {
-                device.findObject(view("categories"))?.visibleBounds?.let {
-                    device.swipe(it.right - it.width() / 5, it.centerY(), it.left + it.width() / 5, it.centerY(), 20)
-                }
-            }
+    /** Chooses an entry of the website's menu from the dropdown of its level. */
+    protected fun chooseCategory(title: String) = chooseFrom("categories", title)
+    protected fun chooseSubcategory(title: String) = chooseFrom("subcategories", title)
+
+    private fun chooseFrom(dropdown: String, title: String) {
+        openDropdown(dropdown, title)
+        tap(menuOption(title))
+    }
+
+    /** Checks that the dropdown has the entry, and closes it again. */
+    protected fun awaitInDropdown(dropdown: String, title: String) {
+        openDropdown(dropdown, title)
+        device.pressBack()
+        awaitGone(menuOption(title))
+    }
+
+    /** Opens it again until the entry is there, as an open one does not change with the menu. */
+    private fun openDropdown(dropdown: String, title: String) {
+        await("$title in the dropdown $dropdown") {
+            tap(view(dropdown))
+            val list = device.wait(Until.findObject(By.clazz("android.widget.ListView")), 2_000) ?: return@await null
+            if (!device.hasObject(menuOption(title)) && list.isScrollable) list.scrollUntil(Direction.DOWN, Until.hasObject(menuOption(title)))
+            if (device.hasObject(menuOption(title))) return@await true
+            device.pressBack()
+            device.wait(Until.gone(By.clazz("android.widget.ListView")), 2_000)
+            null
         }
-        tap(category(title))
     }
 
     protected fun type(selector: BySelector, text: String) {

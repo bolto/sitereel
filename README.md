@@ -26,7 +26,7 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
 
 ## Menus and addresses
 
-- **The menu is the website's own:** headings as tabs, with the entries of the chosen one in a second row.
+- **The menu is the website's own,** in dropdowns: one for the headings, and one for the entries of the chosen one.
   Where a site's page for phones leaves entries out, the menu is read from its page for computers. It is kept
   for a day, so it is there at once next time.
 - **A film may have its player on another page.** Its own page then shows a play button, which presses that of the

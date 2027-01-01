@@ -25,12 +25,23 @@ class BrowsingTest : AppTest() {
     }
 
     @Test
+    fun reachesAllEntriesOfLongMenu() {
+        start(BrowserActivity.intent(context, site.url + "wide"))
+        await(card("Wide-0 1"))
+        for (number in listOf(50, 3)) {
+            chooseCategory("Entry $number")
+            await(card("Wide-$number 1"))
+            await(view("categories").text("Entry $number"))
+        }
+    }
+
+    @Test
     fun opensCategoryFromSubmenu() {
         chooseCategory("Films")
-        // The heading is a page itself, with its entries in a second row.
+        // The heading is a page itself, with its entries in a second dropdown.
         await(card("Films 1"))
-        await(subcategory("Comedy"))
-        tap(subcategory("Drama"))
+        awaitInDropdown("subcategories", "Comedy")
+        chooseSubcategory("Drama")
         await(card("Drama 1"))
         awaitGone(card("Film 1"))
     }
