@@ -549,6 +549,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         }
         if (!read.hasPlayer || !playWhenFound) return
         if (streams.isNotEmpty()) {
+            // The next episode may be among those still to come.
+            if (read.gathering) return
             playWhenFound = false
             openPlayer()
         } else if (!askedPageToPlay && parser.isLoaded) {

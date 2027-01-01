@@ -314,6 +314,9 @@
   /** Chinese ones may name the quality or the language, but "autoplay" and "now playing" are no such buttons. */
   var PLAY_WORD = /^(play|watch)( (now|video|film|movie|trailer|online))?$|^(立即|马上|馬上|在线|在線|線上|高清|超清|标清|標清|蓝光|藍光|正片|HD|BD|4K|\d{3,4}P|国语|國語|粤语|粵語|英语|英語|原声|原聲|中字)?(播放|观看|觀看)$/i;
   var NOT_A_TITLE = /^([\d:.\s%]+|png|jpe?g|gif|webp|svg|image|img|pic|picture|poster|cover|thumbnail|图片|圖片|封面)$/i;
+  /** A control that shows the rest of a list of episodes, and the parts that a long one is split into. */
+  var MORE_WORD = /^(更多|全部|查看全部|查看更多|(展开|展開)全部|全部(剧集|劇集|选集|選集)|more|all|(show|view|see) (all|more)|(all|more) episodes)[\s>›»]*$/i;
+  var RANGE = /^第?\s*\d+\s*[-–—~～至到]\s*\d+\s*[集话話回期]?$/;
   var MAX_VIDEOS = 300;
   var MAX_EPISODES = 2000;
 
@@ -476,9 +479,22 @@
 
   /** Opens a card or an episode that has no address, as if it were clicked. */
   function openCard(url) {
-    var picture = (window.__pageToolsCards || {})[url];
-    if (!picture || !picture.isConnected) return false;
-    picture.click();
+    var state = window.__pageToolsGathered;
+    if (state && state.busy) window.__pageToolsGathered = null; // Which stops it.
+    if (clickKept(url)) return true;
+    var listed = state && state.here === address() && state.found.filter(function (one) { return one.url === url; })[0];
+    if (!listed) return false;
+    reveal(listed);
+    return true;
+  }
+
+  function clickKept(url) {
+    var element = (window.__pageToolsCards || {})[url];
+    if (!element || !element.isConnected) return false;
+    // A page may use the element of one episode for another, when it shows the next part of its list.
+    var text = (window.__pageToolsTexts || {})[url];
+    if (text !== undefined && clean(element.textContent) !== text) return false;
+    element.click();
     return true;
   }
 
@@ -516,7 +532,9 @@
       var target = one.element;
       while (withText(target.children).length === 1) target = withText(target.children)[0];
       window.__pageToolsCards[url] = target; // Which videos() has made, for this address.
-      return { title: one.title, url: url, scripted: true, current: CURRENT.test(classOf(one.element)) };
+      window.__pageToolsTexts = window.__pageToolsTexts || {};
+      window.__pageToolsTexts[url] = clean(target.textContent);
+      return { title: one.title, url: url, scripted: true, current: CURRENT.test(classOf(one.element)), element: one.element };
     });
   }
 
@@ -530,11 +548,227 @@
     }).map(function (link) {
       var parent = link.parentElement;
       var marked = CURRENT.test(classOf(link)) || (all('a', parent).length === 1 && CURRENT.test(classOf(parent)));
-      return { title: clean(link.textContent), url: addressOf(link), current: marked };
+      return { title: clean(link.textContent), url: addressOf(link), current: marked, element: link };
     });
     // Marks that several have say something else.
     if (found.filter(function (one) { return one.current; }).length > 1) found.forEach(function (one) { one.current = false; });
     return found.length > 1 ? found.slice(0, MAX_EPISODES) : plainEpisodes();
+  }
+
+  // ---- Episodes that the page shows only when asked ----
+
+  function address() {
+    return location.href.split('#')[0];
+  }
+
+  /** Calls [then] once [test] holds, or after [most] milliseconds anyway. */
+  function when(test, most, then) {
+    var end = Date.now() + most;
+    (function look() {
+      if (test() || Date.now() >= end) then(); else setTimeout(look, 30);
+    })();
+  }
+
+  /** Clicks what the user did not choose, so it must not open any window. */
+  function clickQuietly(element) {
+    var open = window.open;
+    window.open = function () { return null; };
+    try { element.click(); } finally { window.open = open; }
+  }
+
+  function leadsNowhere(element) {
+    var link = element.closest('a');
+    return !link || addressOf(link) === null;
+  }
+
+  /** The control beside a list of episodes that shows the rest of them, or null. */
+  function moreControl(listed) {
+    var above = listed.length ? parentElementOf(listed[0].element) : null;
+    for (var level = 0; above && level < 4 && !/^(BODY|MAIN)$/.test(above.tagName); level++, above = parentElementOf(above)) {
+      if (!EPISODES_WORD.test(classOf(above) + ' ' + above.id + ' ' + (above.textContent || '').slice(0, 40))) continue;
+      var found = innermost(all('*', above).filter(function (element) {
+        return MORE_WORD.test(clean(element.textContent)) && isBig(element, 8, 8) && leadsNowhere(element);
+      }));
+      if (found.length) return found[0];
+    }
+    return null;
+  }
+
+  /** Also of episodes that episodes() leaves out, as they are elsewhere on the page too. */
+  function holdsEpisodes(element) {
+    return all('*', element).some(function (one) {
+      return one.textContent.length <= 60 && EPISODE.test(clean(one.textContent)) && !RANGE.test(clean(one.textContent));
+    });
+  }
+
+  /** The parts of a long list of episodes, such as "1-100", of which the page shows one at a time. */
+  function rangeTabs() {
+    var groups = new Map();
+    innermost(all('*', document.body).filter(function (element) {
+      return element.childElementCount < 3 && element.textContent.length < 40 && RANGE.test(clean(element.textContent)) &&
+        !/^(SCRIPT|STYLE)$/.test(element.tagName) && leadsNowhere(element) && !isInFrame(element);
+    })).forEach(function (element) {
+      var item = element;
+      while (parentElementOf(item) && parentElementOf(item).childElementCount === 1) item = parentElementOf(item);
+      var parent = parentElementOf(item);
+      if (!parent) return;
+      var marked = CURRENT.test(classOf(element)) || CURRENT.test(classOf(item));
+      groups.set(parent, (groups.get(parent) || []).concat({ title: clean(element.textContent), element: element, current: marked }));
+    });
+    var best = [];
+    groups.forEach(function (group, parent) {
+      if (group.length < 2 || best.length) return;
+      for (var level = 0, above = parent; above && level < 4 && !/^(BODY|MAIN)$/.test(above.tagName); level++, above = parentElementOf(above)) {
+        if (holdsEpisodes(above)) { best = group; return; }
+      }
+    });
+    return best;
+  }
+
+  function closers() {
+    return all('[class*="close"], [class*="cross"], [class*="overlay"], [class*="mask"]').filter(function (element) {
+      return isBig(element, 8, 8) && leadsNowhere(element);
+    });
+  }
+
+  /** Closes what has opened since [before], preferably by its button. */
+  function closeOpened(before) {
+    var opened = closers().filter(function (element) { return before.indexOf(element) < 0; });
+    var button = opened.filter(function (element) { return /close|cross/.test(classOf(element)); })[0] || opened[0];
+    if (button) clickQuietly(button);
+  }
+
+  function numberIn(title) {
+    return parseInt(/\d+/.exec(title)[0], 10);
+  }
+
+  /** In the order of the page's own list, as its parts may come in another one. */
+  function inOrder(found, first) {
+    var numbers = found.map(function (one) { return numberIn(one.title); });
+    // The same numbers again are those of another source, which should stay together.
+    if (new Set(numbers).size !== numbers.length) return found;
+    var descending = first.length > 1 && numberIn(first[0].title) > numberIn(first[1].title);
+    return found.slice().sort(function (a, b) { return (numberIn(a.title) - numberIn(b.title)) * (descending ? -1 : 1); });
+  }
+
+  /**
+   * Goes through all parts of the list of episodes, out of sight. Takes a moment, as the page fills each in by
+   * script. [state] has the result in the end, or is not done if the page went on to something else.
+   */
+  function gather(state, first) {
+    var byUrl = {};
+    var found = [];
+    var before = closers();
+    var control = moreControl(first);
+    state.busy = true;
+    state.tries++;
+    state.first = first;
+
+    function goesOn() {
+      var same = window.__pageToolsGathered === state && state.here === address() && (!control || control.isConnected);
+      if (!same) state.busy = false;
+      return same;
+    }
+    function collect(listed, tab) {
+      listed.forEach(function (one) {
+        if (byUrl[one.url]) return;
+        byUrl[one.url] = true;
+        found.push({ title: one.title, url: one.url, scripted: one.scripted, tab: tab });
+      });
+    }
+    function signature() {
+      return episodes().map(function (one) { return one.url; }).join();
+    }
+    function finish() {
+      if (control) closeOpened(before);
+      state.found = inOrder(found, first).slice(0, MAX_EPISODES);
+      state.done = true;
+      state.busy = false;
+    }
+    function walk(titles) {
+      if (!goesOn()) return;
+      if (!titles.length) return finish();
+      var tab = rangeTabs().filter(function (one) { return one.title === titles[0]; })[0];
+      if (!tab) return walk(titles.slice(1));
+      var shown = signature();
+      if (!tab.current) clickQuietly(tab.element);
+      when(function () { return tab.current || signature() !== shown; }, 1500, function () {
+        if (!goesOn()) return;
+        collect(episodes(), tab.title);
+        walk(titles.slice(1));
+      });
+    }
+
+    collect(first, null);
+    var shown = signature();
+    if (control) clickQuietly(control);
+    when(function () { return !control || rangeTabs().length || signature() !== shown; }, 1500, function () {
+      if (!goesOn()) return;
+      var listed = episodes();
+      var tabs = rangeTabs();
+      if (!tabs.length) collect(listed, null);
+      // The open one first, as it needs no click.
+      tabs.sort(function (a, b) { return b.current - a.current; });
+      walk(tabs.map(function (one) { return one.title; }));
+    });
+  }
+
+  /** Opens an episode that the page does not show at the moment. */
+  function reveal(one) {
+    var here = address();
+    function tab() {
+      return rangeTabs().filter(function (other) { return other.title === one.tab; })[0];
+    }
+    function open() {
+      var part = tab();
+      if (part) clickQuietly(part.element);
+      var opened = false;
+      when(function () {
+        if (address() !== here) return true;
+        episodes(); // Notes the elements that are there now.
+        return (opened = opened || clickKept(one.url));
+      }, 2000, function () {});
+    }
+    if (tab()) return open();
+    var control = moreControl(episodes());
+    if (control) clickQuietly(control);
+    when(function () { return !one.tab || tab(); }, 1500, open);
+  }
+
+  /** The address of the episode that is marked as the open one, or null. */
+  function markedIn(listed) {
+    return listed.filter(function (one) { return one.current; }).map(function (one) { return one.url; })[0] || null;
+  }
+
+  /** All episodes, with those that the page shows only when asked. Until they are there, [gathering] is true. */
+  function allEpisodes() {
+    var listed = episodes();
+    var state = window.__pageToolsGathered;
+    var isOther = state && state.done && listed.length && !listed.some(function (one) {
+      return state.found.some(function (other) { return other.url === one.url; });
+    });
+    if (!state || state.here !== address() || isOther) {
+      state = window.__pageToolsGathered = { here: address(), tries: 0, seen: null, busy: false, done: false, first: [], found: [] };
+    }
+    if (state.busy) return { list: state.first, gathering: true };
+    if (state.done) {
+      // Going through the parts may have moved the page's mark. It counts again once it moves from there.
+      var mark = markedIn(listed);
+      if (state.left === undefined) state.left = mark;
+      var open = mark === state.left ? markedIn(state.first) : mark;
+      return {
+        list: state.found.map(function (one) {
+          return { title: one.title, url: one.url, scripted: one.scripted, current: open === one.url };
+        }),
+        gathering: false
+      };
+    }
+    if (!listed.length || state.tries >= 3 || !(moreControl(listed) || rangeTabs().length)) return { list: listed, gathering: false };
+    // Only once the list stays the same, as it may still be that of the page before.
+    var seen = listed.map(function (one) { return one.url; }).join();
+    if (state.seen === seen) gather(state, listed);
+    state.seen = seen;
+    return { list: listed, gathering: true };
   }
 
   /**
@@ -682,7 +916,8 @@
   function page() {
     var media = [];
     var cards = videos();
-    var listed = episodes();
+    var every = allEpisodes();
+    var listed = every.list;
     all('video, video source').forEach(function (element) {
       // With an empty attribute, src gives the address of the page.
       var address = element.currentSrc || (element.getAttribute('src') && element.src);
@@ -695,6 +930,7 @@
       play: hasPlayer || listed.length ? null : playControl(cardsFound) || onlyEpisode(cardsFound),
       url: location.href, title: pageTitle(), videos: cards,
       episodes: listed.map(function (one) { return { title: one.title, url: one.url, scripted: !!one.scripted }; }),
+      gathering: every.gathering,
       episode: listed.filter(function (one) { return one.current; }).map(function (one) { return one.title; })[0] || null, next: next, pages: next || !cards.length ? [] : listPages(), hasPlayer: hasPlayer, media: media,
       size: document.getElementsByTagName('*').length
     });

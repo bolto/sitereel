@@ -211,6 +211,53 @@ async function tests({ run, open }) {
       assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify(found.episodes[45].url)})`), true);
       assert.strictEqual(await run('window.hit'), '第02集');
     },
+    'episodes that the page shows only in parts, when asked': async () => {
+      // As on a site whose sheet uses the same elements for every part, and lists the parts out of order.
+      await page(`<div class="levels"><div class="title">选集 <span id="more">更多<i></i></span></div><div class="item" id="short"></div></div><div id="sheet" class="sheet" style="display:none"></div>`);
+      await run(`(() => {
+        const name = n => '第' + String(n).padStart(2, '0') + '集', range = (a, b) => Array.from({ length: a - b + 1 }, (_, i) => a - i);
+        window.hits = []; window.opens = 0;
+        const fill = (box, list) => {
+          while (box.children.length > list.length) box.lastChild.remove();
+          while (box.children.length < list.length) box.append(document.createElement('div'));
+          list.forEach((n, i) => { box.children[i].textContent = name(n); box.children[i].onclick = () => hits.push(name(n)); });
+        };
+        fill(short, range(206, 199)); short.firstChild.className = 'active';
+        const parts = { '1-100': range(100, 1), '101-200': range(198, 101), '201-206': range(206, 199) };
+        more.onclick = () => { window.opens++; window.open('/advert'); sheet.style.display = 'block'; if (sheet.children.length) return;
+          sheet.innerHTML = '<i class="icon-cross" style="display:block;width:20px;height:20px"></i><div class="tabs"></div><div class="box"></div>';
+          sheet.firstChild.onclick = () => { sheet.style.display = 'none'; };
+          Object.keys(parts).forEach((title, i) => { const tab = document.createElement('div'); tab.textContent = title; tab.className = i ? '' : 'active';
+            tab.onclick = () => setTimeout(() => { [...sheet.children[1].children].forEach(t => t.className = t === tab ? 'active' : ''); fill(sheet.children[2], parts[title]); short.firstChild.className = ''; sheet.children[2].firstChild.className = 'active'; }, 50);
+            sheet.children[1].append(tab); });
+          fill(sheet.children[2], parts['1-100']); };
+      })()`);
+      let found = await read();
+      assert.deepStrictEqual([found.episodes.length, found.gathering], [8, true]);
+      for (let i = 0; i < 30 && found.gathering; i++) { await sleep(100); found = await read(); }
+      assert.strictEqual(found.gathering, false);
+      assert.deepStrictEqual(found.episodes.map(e => e.title), Array.from({ length: 206 }, (_, i) => `第${String(206 - i).padStart(2, '0')}集`));
+      assert.strictEqual(found.episode, '第206集');
+      assert.deepStrictEqual(await run('[opens, sheet.style.display, hits.length]'), [1, 'none', 0]);
+      for (const title of ['第150集', '第01集', '第206集']) {
+        assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify(found.episodes.find(e => e.title === title).url)})`), true);
+        await sleep(400);
+      }
+      assert.deepStrictEqual(await run('hits'), ['第150集', '第01集', '第206集']);
+      assert.strictEqual((await read()).episodes.length, 206);
+    },
+    'rest of the episodes opens in place': async () => {
+      await page(`<div><h3>选集 <button onclick="for (let i = 4; i < 9; i++) list.insertAdjacentHTML('beforeend', '<li>第' + i + '集</li>'); this.remove()">展开全部</button></h3><ul id="list"><li>第1集</li><li>第2集</li><li>第3集</li></ul></div>`);
+      let found = await read();
+      for (let i = 0; i < 30 && found.gathering; i++) { await sleep(100); found = await read(); }
+      assert.deepStrictEqual(found.episodes.map(e => e.title), [1, 2, 3, 4, 5, 6, 7, 8].map(n => `第${n}集`));
+    },
+    'more of something else is left alone': async () => {
+      await page(`<div><h3>选集</h3><ul><li>第1集</li><li>第2集</li><li>第3集</li></ul></div><div><h3>热评 <span onclick="window.hit=1">更多</span></h3></div>
+        <div><a href="/list">更多</a></div>`);
+      for (let i = 0; i < 3; i++) { assert.strictEqual((await read()).gathering, false); await sleep(50); }
+      assert.strictEqual(await run('window.hit'), undefined);
+    },
     'numbered episodes under their heading': async () => {
       await page('<div class="box"><h3>选集</h3><ul><li><span>1</span></li><li><span>2</span></li><li><span>3</span></li></ul></div>');
       assert.deepStrictEqual((await read()).episodes.map(e => e.title), ['1', '2', '3']);

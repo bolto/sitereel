@@ -58,6 +58,8 @@ data class PageContent(
     val title: String,
     val videos: List<PageLink> = emptyList(),
     val episodes: List<PageLink> = emptyList(),
+    /** Whether [episodes] is only a part so far, as the page shows the others when asked. They follow in a moment. */
+    val gathering: Boolean = false,
     /** The title of the episode that is open, if the page marks it. */
     val episode: String? = null,
     /** The following page of the same list, if there is one. */
