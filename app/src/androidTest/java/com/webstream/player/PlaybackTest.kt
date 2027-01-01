@@ -126,6 +126,21 @@ class PlaybackTest : AppTest() {
         }
     }
 
+    /** The page shows only the latest three of six, so the app has to open the others out of sight. */
+    @Test
+    fun listsAndPlaysEpisodesThatThePageShowsOnlyInParts() {
+        start(BrowserActivity.intent(context, site.url + "in-parts"))
+        for (number in 1..6) await(episode(number))
+        tap(episode(2))
+        assertPlays("in-parts", 2)
+        for (number in 3..4) { // From one part to the other.
+            site.requests.clear()
+            await("the next button") { control("exo_next") }.click()
+            await(view("title").text("In parts · Episode $number"))
+            assertPlays("in-parts", number)
+        }
+    }
+
     @Test
     fun staysClosedIfLeftBeforeTheNextEpisodeIsFound() {
         chooseCategory("Bad")

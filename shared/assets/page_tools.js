@@ -671,9 +671,10 @@
     }
     function collect(listed, tab) {
       listed.forEach(function (one) {
-        if (byUrl[one.url]) return;
-        byUrl[one.url] = true;
-        found.push({ title: one.title, url: one.url, scripted: one.scripted, tab: tab });
+        var known = byUrl[one.url];
+        // One that was there from the start may be in a part too, and only be found there once another was shown.
+        if (known) { known.tab = known.tab || tab; return; }
+        found.push(byUrl[one.url] = { title: one.title, url: one.url, scripted: one.scripted, tab: tab });
       });
     }
     function signature() {
