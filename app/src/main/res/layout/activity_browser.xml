@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/root"
     android:layout_width="match_parent"
@@ -99,34 +98,13 @@
                 android:background="?attr/colorSurface"
                 android:orientation="vertical">
 
-                <HorizontalScrollView
+                <!-- A dropdown for each level of the website's menu, from the categories down to what is chosen. -->
+                <LinearLayout
+                    android:id="@+id/menu_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:scrollbars="none">
-
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/categories"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingHorizontal="@dimen/screen_margin"
-                        app:singleLine="true" />
-                </HorizontalScrollView>
-
-                <!-- The entries below the chosen category. -->
-                <HorizontalScrollView
-                    android:id="@+id/subcategories_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:scrollbars="none"
-                    android:visibility="gone">
-
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/subcategories"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingHorizontal="@dimen/screen_margin"
-                        app:singleLine="true" />
-                </HorizontalScrollView>
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp" />
 
                 <FrameLayout
                     android:layout_width="match_parent"

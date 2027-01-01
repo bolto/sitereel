@@ -15,6 +15,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ProgressBar
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
@@ -24,12 +25,12 @@ import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.webstream.shared.DetectedStream
 import com.webstream.shared.ListPage
@@ -55,9 +56,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private lateinit var progress: ProgressBar
     private lateinit var title: TextView
     private lateinit var address: TextView
-    private lateinit var categories: ChipGroup
-    private lateinit var subcategories: ChipGroup
-    private lateinit var subcategoriesRow: View
+    private lateinit var menuRow: LinearLayout
     private lateinit var loading: View
     private lateinit var empty: View
     private lateinit var emptyText: TextView
@@ -204,9 +203,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         watchLog = WatchLog(this)
         title = findViewById(R.id.title)
         address = findViewById(R.id.address)
-        categories = findViewById(R.id.categories)
-        subcategories = findViewById(R.id.subcategories)
-        subcategoriesRow = findViewById(R.id.subcategories_row)
+        menuRow = findViewById(R.id.menu_row)
         loading = findViewById(R.id.loading)
         empty = findViewById(R.id.empty)
         emptyText = findViewById(R.id.empty_text)
@@ -722,19 +719,34 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     /** Shows the headings of the menu, with the entries of the chosen one in a second row. */
     private fun showMenu() {
-        val headings = menu.entries.map { it.title }
-        categories.showChips(headings, { it }) { choose(listOf(it)) }
-        categories.selectChip(headings.indexOf(chosen.getOrNull(0)))
-        val below = menu.find(chosen.take(1))?.children.orEmpty().map { it.title }
-        subcategoriesRow.isVisible = below.isNotEmpty()
-        subcategories.showChips(below, { it }, ::chooseBelow)
-        subcategories.selectChip(below.indexOf(chosen.getOrNull(1)))
+        // What each level is below: nothing, the chosen category, the chosen entry of that, and so on.
+        val above = (0..chosen.size).map(chosen::take).filter { entriesBelow(it).isNotEmpty() }
+        while (menuRow.childCount > above.size) menuRow.removeViewAt(menuRow.childCount - 1)
+        while (menuRow.childCount < above.size) {
+            menuRow.addView(layoutInflater.inflate(R.layout.item_menu, menuRow, false).apply {
+                id = MENU_IDS.getOrElse(menuRow.childCount) { View.generateViewId() }
+            })
+        }
+        menuRow.children.zip(above.asSequence()).forEach { (button, path) ->
+            (button as TextView).text = chosen.getOrNull(path.size)
+                ?: if (path.isEmpty()) getString(R.string.site_menu) else getString(R.string.all_of, path.last())
+            button.setOnClickListener { showEntries(button, path) }
+        }
     }
 
-    private fun chooseBelow(title: String) {
-        val path = chosen.take(1) + title
-        val further = menu.find(path)?.children.orEmpty()
-        if (further.isEmpty()) choose(path) else showSiteMenu(this, title, further, path, ::choose)
+    private fun entriesBelow(path: List<String>) = if (path.isEmpty()) menu.entries else menu.find(path)?.children.orEmpty()
+
+    private fun showEntries(button: View, path: List<String>) {
+        PopupMenu(this, button).apply {
+            entriesBelow(path).forEachIndexed { position, entry ->
+                menu.add(0, position, position, entry.title).apply {
+                    isChecked = entry.title == chosen.getOrNull(path.size)
+                    setOnMenuItemClickListener { choose(path + entry.title); true }
+                }
+            }
+            menu.setGroupCheckable(0, true, true)
+            show()
+        }
     }
 
     /** Marks the category that the page belongs to, if that is known. A video leaves the one it was opened from. */
@@ -1091,6 +1103,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
 
     companion object {
         private const val URL = "url"
+        private val MENU_IDS = listOf(R.id.categories, R.id.subcategories)
 
         /** A new page is read often at first, as that is when its list appears, and then less so. */
         private const val READS = 42

@@ -231,6 +231,9 @@ class TestSite : AutoCloseable {
                   }
                   fill('latest', [6, 5, 4]); fill('part', [3, 2, 1]);
                 </script>""")
+            // More entries than fit on any screen, some with long names.
+            "wide" -> bare("<nav><ul>" + (1..50).joinToString("") { "<li><a href=\"/wide/$it\">Entry $it${if (it % 7 == 0) " with a name that is long" else ""}</a></li>" } +
+                "</ul></nav>" + cards("Wide-${parts.getOrElse(1) { "0" }}", 1..6))
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
             "picture" -> Response(200, "image/png", picture(parts[1]))

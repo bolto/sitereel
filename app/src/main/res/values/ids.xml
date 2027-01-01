@@ -1,0 +1,5 @@
+<resources>
+    <!-- The dropdowns for the first two levels of a website's menu. -->
+    <item name="categories" type="id" />
+    <item name="subcategories" type="id" />
+</resources>
