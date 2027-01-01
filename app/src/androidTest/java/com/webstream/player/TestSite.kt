@@ -212,6 +212,25 @@ class TestSite : AutoCloseable {
                 else "<span class=\"clickable\" onclick=\"location.href = '/watch/${parts[1]}/1'\">Episode 1</span>") + "</div>" +
                 "<iframe id=\"advert\" style=\"width: 320px; height: 214px\"></iframe>" +
                 "<script>document.getElementById('advert').contentDocument.body.innerHTML = '<p>Advert</p>'</script>")
+            // Shows its latest episodes only. The others are behind a button, in parts that use the same elements.
+            "in-parts" -> html("In parts", """
+                <video></video>
+                <div class="episodes"><h3>Episodes <span class="clickable" onclick="document.getElementById('sheet').hidden = false">More</span></h3><div id="latest"></div></div>
+                <div id="sheet" class="episodes" hidden>
+                  <div><span class="clickable" onclick="fill('part', [3, 2, 1])">1-3</span> <span class="clickable" onclick="fill('part', [6, 5, 4])">4-6</span></div>
+                  <div id="part"></div>
+                </div>
+                <script>
+                  function fill(id, numbers) {
+                    var box = document.getElementById(id);
+                    numbers.forEach(function (number, i) {
+                      var item = box.children[i] || box.appendChild(document.createElement('div'));
+                      item.textContent = 'Episode ' + number;
+                      item.onclick = function () { document.querySelector('video').src = '/media/in-parts/' + number + '.mp4'; };
+                    });
+                  }
+                  fill('latest', [6, 5, 4]); fill('part', [3, 2, 1]);
+                </script>""")
             "clips" -> html("Clips", scriptedCards())
             "watch" -> watchPage(parts[1], parts.getOrNull(2)?.toInt() ?: 1)
             "picture" -> Response(200, "image/png", picture(parts[1]))
