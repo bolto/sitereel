@@ -258,6 +258,20 @@ async function tests({ run, open }) {
       for (let i = 0; i < 3; i++) { assert.strictEqual((await read()).gathering, false); await sleep(50); }
       assert.strictEqual(await run('window.hit'), undefined);
     },
+    'episode with a badge, such as the newest one': async () => {
+      const badge = '<img src="/new.png" width="9" height="7"><span class="news"><b>新</b></span>';
+      const titles = async body => { await page(body); return (await read()).episodes.map(e => e.title); };
+      const plain = [4, 3, 2, 1].map(n => `<div class="list" onclick="window.hit=${n}">${n === 4 ? badge : ''} 第${n}集</div>`).join('');
+      assert.deepStrictEqual(await titles(`<div class="box"><div>选集 <b>更新至第4集</b></div><div>${plain}</div></div>`), ['第4集', '第3集', '第2集', '第1集']);
+      assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify((await read()).episodes[0].url)})`), true);
+      assert.strictEqual(await run('window.hit'), 4);
+      // The one to click is inside, beside the badge.
+      assert.deepStrictEqual(await titles('<ul>' + [1, 2, 3].map(n => `<li>${n === 3 ? '<i>VIP</i>' : ''}<span onclick="window.hit=${n}">第${n}集</span></li>`).join('') + '</ul>'), ['第1集', '第2集', '第3集']);
+      assert.strictEqual(await run(`${tools}.openCard(${JSON.stringify((await read()).episodes[2].url)})`), true);
+      assert.strictEqual(await run('window.hit'), 3);
+      assert.deepStrictEqual(await titles('<div><a href="/1">Episode 1</a> <a href="/2">Episode 2 <b>New</b></a></div>'), ['Episode 1', 'Episode 2']);
+      assert.deepStrictEqual(await titles('<ul>' + [1, 2, 3, 4].map(n => `<li><span>第${n}集${n === 4 ? ' 预告' : ''}</span></li>`).join('') + '</ul>'), ['第1集', '第2集', '第3集']);
+    },
     'numbered episodes under their heading': async () => {
       await page('<div class="box"><h3>选集</h3><ul><li><span>1</span></li><li><span>2</span></li><li><span>3</span></li></ul></div>');
       assert.deepStrictEqual((await read()).episodes.map(e => e.title), ['1', '2', '3']);

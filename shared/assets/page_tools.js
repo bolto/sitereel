@@ -308,6 +308,9 @@
   var PREVIOUS_PAGE = /^(prev|previous|previous page|newer posts|上一页|上一頁|上页|上頁|前一页|前一頁|前へ|‹|«|<|<<)$/i;
   var PAGER = /(^|[-_\s])(pagination|pager|paging|paginator|page-?(nav|list|numbers?))([-_\s]|$)/i;
   var EPISODE = /^(第\s*\d+\s*[集话話回期]\s*(完|完结|完結|大结局|大結局)?|\d{1,3}|(ep|episode|e)\.?\s*\d+)$/i;
+  /** What websites put beside an episode's name, such as on the newest one. Not for trailers, which are no episodes. */
+  var BADGE = '(?:最新|新|最热|最熱|热|熱|免费|免費|限免|会员|會員|vip|new|hot|free)';
+  var BADGES = new RegExp('^' + BADGE + '\\s*(?=第|\\d|e)|\\s*' + BADGE + '$', 'gi');
   var EPISODES_WORD = /选集|選集|剧集|劇集|episode/i;
   var EPISODE_LIST = /选集|選集|剧集|劇集|播放(列表|源|线路)|播放(清單|來源|線路)|episodes|play-?list/i;
   var CURRENT = /(^|[-_\s])(active|current|selected|cur|on)([-_\s]|$)/i;
@@ -322,6 +325,12 @@
 
   function clean(text) {
     return (text || '').replace(/\s+/g, ' ').trim();
+  }
+
+  /** The name of the episode that the element shows, without any badge, or null if it shows something else. */
+  function episodeName(element) {
+    var name = clean(clean(element.textContent).replace(BADGES, ''));
+    return EPISODE.test(name) ? name : null;
   }
 
   function isBig(element, width, height) {
@@ -510,8 +519,8 @@
     var groups = new Map();
     all('*', document.body).forEach(function (element) {
       if (element.childElementCount > 4 || element.textContent.length > 60) return;
-      var title = clean(element.textContent);
-      if (!EPISODE.test(title) || /^(SCRIPT|STYLE)$/.test(element.tagName) || isInFrame(element) || isInPagination(element)) return;
+      var title = episodeName(element);
+      if (!title || /^(SCRIPT|STYLE)$/.test(element.tagName) || isInFrame(element) || isInPagination(element)) return;
       var parent = parentElementOf(element);
       groups.set(parent, (groups.get(parent) || []).concat({ title: title, element: element }));
     });
@@ -530,7 +539,9 @@
     return found.slice(0, MAX_EPISODES).map(function (one) {
       var url = here + '#episode=' + encodeURIComponent(one.title);
       var target = one.element;
-      while (withText(target.children).length === 1) target = withText(target.children)[0];
+      for (var inner = target; inner; inner = Array.prototype.filter.call(target.children, function (child) {
+        return episodeName(child) === one.title;
+      })[0]) target = inner;
       window.__pageToolsCards[url] = target; // Which videos() has made, for this address.
       window.__pageToolsTexts = window.__pageToolsTexts || {};
       window.__pageToolsTexts[url] = clean(target.textContent);
@@ -542,13 +553,13 @@
     var seen = {};
     var found = all('a[href]').filter(function (link) {
       var url = addressOf(link);
-      if (!url || seen[url] || !EPISODE.test(clean(link.textContent)) || isInFrame(link)) return false;
+      if (!url || seen[url] || !episodeName(link) || isInFrame(link)) return false;
       if (isInPagination(link)) return false;
       return (seen[url] = true);
     }).map(function (link) {
       var parent = link.parentElement;
       var marked = CURRENT.test(classOf(link)) || (all('a', parent).length === 1 && CURRENT.test(classOf(parent)));
-      return { title: clean(link.textContent), url: addressOf(link), current: marked, element: link };
+      return { title: episodeName(link), url: addressOf(link), current: marked, element: link };
     });
     // Marks that several have say something else.
     if (found.filter(function (one) { return one.current; }).length > 1) found.forEach(function (one) { one.current = false; });
@@ -597,7 +608,7 @@
   /** Also of episodes that episodes() leaves out, as they are elsewhere on the page too. */
   function holdsEpisodes(element) {
     return all('*', element).some(function (one) {
-      return one.textContent.length <= 60 && EPISODE.test(clean(one.textContent)) && !RANGE.test(clean(one.textContent));
+      return one.textContent.length <= 60 && episodeName(one) && !RANGE.test(clean(one.textContent));
     });
   }
 
@@ -796,8 +807,8 @@
   function onlyEpisode(cards) {
     var others = otherVideos(cards);
     var found = innermost(all('a, button, [role="button"], li, div, span', document.body).filter(function (element) {
-      var title = clean(element.textContent);
-      if (!EPISODE.test(title) || /^\d+$/.test(title) || !isBig(element, 16, 16) || isInFrame(element)) return false;
+      var title = episodeName(element);
+      if (!title || /^\d+$/.test(title) || !isBig(element, 16, 16) || isInFrame(element)) return false;
       if (others.some(function (root) { return root.contains(element); })) return false;
       for (var level = 0, one = parentElementOf(element); one && level < 3; level++, one = parentElementOf(one)) {
         if (/^(BODY|MAIN)$/.test(one.tagName)) return false;
