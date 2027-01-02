@@ -129,6 +129,43 @@ class BrowsingTest : AppTest() {
         await(card("Films 1"))
     }
 
+    /** Websites may let browsers keep a list for a while, but refreshing is to ask for it anew. */
+    @Test
+    fun refreshFetchesTheListThatThePageKeeps() {
+        start(BrowserActivity.intent(context, site.url + "fetched"))
+        await(card("Fetch-1 1"))
+        for (time in 2..3) {
+            tap(view("refresh"))
+            await(card("Fetch-$time 1"))
+            awaitGone(card("Fetch-${time - 1} 1"))
+        }
+    }
+
+    /** The website itself is at the last page that was added by then. */
+    @Test
+    fun refreshStartsLongListFromItsFirstPage() {
+        scrollTo(card("Film ${TestSite.PAGE_SIZE + 1}"), Direction.DOWN)
+        site.requests.clear()
+        tap(view("refresh"))
+        await("the first page to be asked for again") { site.requests.firstOrNull { it.path == "/" } }
+        await(card("Film 1"))
+        scrollTo(card("Film ${TestSite.PAGE_SIZE + 1}"), Direction.DOWN)
+    }
+
+    @Test
+    fun refreshingTwiceStaysOnThePage() {
+        start(BrowserActivity.intent(context, site.url + "router"))
+        await(card("Old 1"))
+        chooseCategory("New")
+        await(card("New 1"))
+        site.requests.clear()
+        tap(view("refresh"))
+        tap(view("refresh"))
+        await(card("Old 1")) // What this address gives when loaded.
+        assertTrue(site.requests.any { it.path == "/router/New" })
+        assertFalse(site.requests.any { it.path == "/router" })
+    }
+
     @Test
     fun searches() {
         tap(view("search"))

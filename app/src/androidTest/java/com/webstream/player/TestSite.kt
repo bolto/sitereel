@@ -75,7 +75,8 @@ class TestSite : AutoCloseable {
         val head = buildString {
             append("HTTP/1.1 ${response.status} Test\r\n")
             append("Content-Type: ${response.type}\r\nContent-Length: ${response.body.size}\r\n")
-            append("Cache-Control: no-store\r\nConnection: close\r\n")
+            append("Connection: close\r\n")
+            if ("Cache-Control" !in response.headers) append("Cache-Control: no-store\r\n")
             response.headers.forEach { (name, value) -> append("$name: $value\r\n") }
             append("\r\n")
         }
@@ -121,7 +122,9 @@ class TestSite : AutoCloseable {
                 </script>""")
             "broken" -> html("Broken", cards("Backup", 1..1) + cards("Gone", 1..1) + cards("Slow", 1..1))
             // Changes its address at once, and its list only when that has come.
-            "router", "query" -> bare("""
+            "router", "query" -> {
+                if (parts.size > 1) Thread.sleep(3000)
+                bare("""
                 <div class="top-nav">${listOf("Old", "New", "Other").joinToString("") { "<div onclick=\"go('$it')\">$it</div>" }}</div>
                 <div id="list">${cards("Old", 1..6)}</div>
                 <script>
@@ -132,6 +135,18 @@ class TestSite : AutoCloseable {
                     }, 1000);
                   }
                 </script>""")
+            }
+            // Fetches its list, which differs each time but which browsers are told to keep for an hour.
+            "fetched" -> bare("""
+                <div id="list"></div>
+                <script>
+                  fetch('/fetched-list').then(function (answer) { return answer.text(); })
+                    .then(function (cards) { document.getElementById('list').innerHTML = cards; });
+                </script>""")
+            "fetched-list" -> Response(
+                200, "text/plain; charset=utf-8", cards("Fetch-${requests.count { it.path == target } + 1}", 1..4).toByteArray(),
+                mapOf("Cache-Control" to "public, max-age=3600"),
+            )
             // Its first answer never comes.
             "stuck" -> {
                 if (requests.none { it.path == "/stuck-asked" }) {
