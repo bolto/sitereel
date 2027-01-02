@@ -147,19 +147,27 @@ class PageParser(
         WebSettingsCompat.setUserAgentMetadata(web.settings, hints)
     }
 
-    fun load(url: String) {
+    /** With [anew], as [refresh] does. */
+    fun load(url: String, anew: Boolean = false) {
+        web.settings.cacheMode = if (anew) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
         wake()
         guard.onOpened(url)
         web.loadUrl(url)
     }
 
-    fun reload() {
+    /**
+     * Loads the page again, or [script] goes to another in its place. All is fetched from the website until something
+     * else is loaded: a mere reload would take the lists that a page fetches from the engine's cache.
+     */
+    fun refresh(script: String? = null) {
+        web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
         wake()
         guard.onAppLoad()
-        web.reload()
+        if (script != null) run(script) else web.reload()
     }
 
     fun goBack() {
+        web.settings.cacheMode = WebSettings.LOAD_DEFAULT
         wake()
         guard.onAppLoad()
         run("history.go(-1)")

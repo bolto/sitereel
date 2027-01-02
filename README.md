@@ -34,7 +34,8 @@ On Android, `PageParser` is the one class that uses the engine. It draws to a pr
   the only entry in a list of episodes. A film opened from a list goes on to its player by itself.
 - **Long lists** go on by themselves where the next page has an address. Where a website has page buttons that work by
   script, the same buttons are below the videos.
-- **Refresh,** the round arrow at the top, loads the page again, or asks once more for one that does not come.
+- **Refresh,** the round arrow at the top, fetches the page and its list from the website again rather than from
+  what was kept of it, or asks once more for a page that does not come. A long list starts again from its first page.
 - **Lists come from the page for phones,** which is lighter. A menu entry that works by script has no address,
   so the first time it is chosen the app looks up where it leads, and remembers that.
 - **All episodes are listed.** Where a page shows only the latest few, with the rest behind a button such as "更多"

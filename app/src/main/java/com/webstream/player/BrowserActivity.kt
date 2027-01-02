@@ -96,6 +96,9 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     /** Whether the page being loaded continues the list of the one before. */
     private var appending = false
 
+    /** The first page of the list being continued. */
+    private var listStart: String? = null
+
     /** Whether a page has been requested but has not started; its first streams may come before it does. */
     private var requested = false
 
@@ -299,7 +302,8 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
     private fun refresh() {
         // What was chosen may not have come yet. The page itself is still the one before then.
         if (resolving) return choose(chosen)
-        val awaited = asked.takeIf { requested }
+        val first = listStart.takeIf { appending }
+        val awaited = asked.takeIf { requested || pageUrl == null }
         val unanswered = clicked
         // The address leads to what the page showed first, not to what it has put in its place since.
         if (changedInPlace) {
@@ -310,9 +314,15 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         clicked = null
         clearPage()
         requested = true
-        if (awaited != null) return parser.load(awaited)
-        wanted = unanswered
-        parser.reload()
+        // In place of the last page of the list, as that is not one to go back to.
+        if (first != null && pageUrl != null) {
+            asked = first
+            return parser.refresh(pageTools.replaceScript(first))
+        }
+        if (awaited != null && awaited != pageUrl) return parser.load(awaited, anew = true)
+        asked = pageUrl
+        wanted = unanswered ?: wanted
+        parser.refresh()
     }
 
     private fun open(url: String, from: PageLink? = null) {
@@ -634,6 +644,7 @@ class BrowserActivity : AppCompatActivity(), PageParser.Listener {
         val next = page?.next
         if (next != null) {
             opened = null
+            if (!appending) listStart = pageUrl
             appending = true
             requested = true
             parser.run(pageTools.replaceScript(next))
